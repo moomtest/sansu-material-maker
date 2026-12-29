@@ -6,16 +6,34 @@ export function paperLayout(paper,orient,n){
  const cols=n===1?1:n===2?(w>h?2:1):n===12?3:2;
  return {w,h,n,cols,rows:Math.ceil(n/cols),m:8,g:3};
 }
+// Each row is an output sheet; numbers identify cuts, null/omitted cells are empty.
+export function planSheets(count,n,active,batch,mixed){
+  if(!count)return [];
+  if(!mixed)return (batch?Array.from({length:count},(_,i)=>i):[active]).map(i=>Array(n).fill(i));
+  if(!batch)return [Array.from({length:n},(_,i)=>i%count)];
+  return Array.from({length:Math.ceil(count/n)},(_,p)=>Array.from({length:Math.min(n,count-p*n)},(_,i)=>p*n+i));
+}
 export function makeImagePDF(jpg,width,height,w,h){
+ return makeMultiImagePDF([{jpg,width,height}],w,h);
+}
+export function makeMultiImagePDF(pages,w,h){
+  if(!pages.length)throw new Error('出力するページがありません');
   const enc=new TextEncoder(), chunks=[], offsets=[0]; let pos=0;
-  function put(v){ if(typeof v==='string')v=enc.encode(v); chunks.push(v); pos+=v.length }
-  function obj(n,s){ offsets[n]=pos; put(n+' 0 obj\n'); put(s); put('\nendobj\n') }
-  const pw=(w*72/25.4).toFixed(3), ph=(h*72/25.4).toFixed(3); put('%PDF-1.4\n');
+  function put(v){if(typeof v==='string')v=enc.encode(v);chunks.push(v);pos+=v.length}
+  function obj(n,s){offsets[n]=pos;put(n+' 0 obj\n');put(s);put('\nendobj\n')}
+  const pw=(w*72/25.4).toFixed(3),ph=(h*72/25.4).toFixed(3);
+  put('%PDF-1.4\n');
   obj(1,'<< /Type /Catalog /Pages 2 0 R >>');
-  obj(2,'<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
-  obj(3,`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw} ${ph}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>`);
-  offsets[4]=pos; put(`4 0 obj\n<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpg.length} >>\nstream\n`); put(jpg); put('\nendstream\nendobj\n');
-  const s=`q\n${pw} 0 0 ${ph} 0 0 cm\n/Im0 Do\nQ\n`; obj(5,`<< /Length ${enc.encode(s).length} >>\nstream\n${s}endstream`);
-  const xref=pos; put('xref\n0 6\n0000000000 65535 f \n'); for(let i=1;i<=5;i++)put(String(offsets[i]).padStart(10,'0')+' 00000 n \n'); put(`trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  obj(2,`<< /Type /Pages /Kids [${pages.map((_,i)=>3+3*i+' 0 R').join(' ')}] /Count ${pages.length} >>`);
+  pages.forEach(({jpg,width,height},i)=>{
+    const pn=3+3*i,im=pn+1,ct=pn+2;
+    obj(pn,`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw} ${ph}] /Resources << /XObject << /Im0 ${im} 0 R >> >> /Contents ${ct} 0 R >>`);
+    offsets[im]=pos;put(`${im} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpg.length} >>\nstream\n`);put(jpg);put('\nendstream\nendobj\n');
+    const s=`q\n${pw} 0 0 ${ph} 0 0 cm\n/Im0 Do\nQ\n`; obj(ct,`<< /Length ${enc.encode(s).length} >>\nstream\n${s}endstream`);
+  });
+  const xref=pos,total=3+3*pages.length;
+  put(`xref\n0 ${total}\n0000000000 65535 f \n`);
+  for(let i=1;i<total;i++)put(String(offsets[i]).padStart(10,'0')+' 00000 n \n');
+  put(`trailer\n<< /Size ${total} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
   return new Blob(chunks,{type:'application/pdf'});
 }

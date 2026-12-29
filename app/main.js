@@ -1,8 +1,9 @@
 
 import { INDEX, SIZE, HEAD } from "./book-index.js";
-import { clamp, paperLayout, rectFromPoints, makeImagePDF } from "./core.js";
+import { clamp, paperLayout, rectFromPoints, planSheets, makeMultiImagePDF } from "./core.js";
 const $=id=>document.getElementById(id), page=$('page'), stage=$('stage'), sel=$('selection'), out=$('out'), boxLabel=$('boxLabel'), viewport=$('viewport');
 let selectionVersion=0;
+let previewSheet=0;
 let file=null,cur=48,box=null,gesture=null,items=[],active=0,token=0,mode='crop',latestURL=null,ready=false;
 function status(s){$('status').textContent=s}
 
@@ -125,7 +126,7 @@ $('add').onclick=()=>{
   const c=document.createElement('canvas');
   c.width=Math.max(1,Math.round(box.w*page.width)); c.height=Math.max(1,Math.round(box.h*page.height));
   c.getContext('2d').drawImage(page,box.x*page.width,box.y*page.height,box.w*page.width,box.h*page.height,0,0,c.width,c.height);
-  items.push({canvas:c,url:c.toDataURL('image/jpeg',.86),p:cur-2}); active=items.length-1; refresh(); clearBox(); status('教材を追加しました。続けて別の範囲を選べます。');
+  items.push({canvas:c,url:c.toDataURL('image/jpeg',.86),p:cur-2}); active=items.length-1; previewSheet=sheets().length-1; refresh(); clearBox(); status('教材を追加しました。続けて別の範囲を選べます。');
 };
 function refresh(){
   const el=$('items'); el.replaceChildren();
@@ -142,54 +143,72 @@ $('reset').onclick=()=>{items=[]; active=0; refresh(); status('教材を全削�
 $('board').onclick=()=>{$('paper').value='A3'; $('orient').value='l'; $('n').value='1'; $('cm').value=0; $('cut').checked=false; $('mixed').checked=false; draw(); status('黒板掲示用の設定にしました。')};
 $('hand').onclick=()=>{$('paper').value='A4'; $('orient').value='p'; $('n').value='6'; $('cm').value=0; $('cut').checked=true; draw(); status('児童配布用の設定にしました。')};
 function config(){return paperLayout($('paper').value,$('orient').value,+$('n').value)}
-function paint(c,scale){
-  const a=config(),{w,h,n,cols,rows,m,g}=a; c.width=Math.round(w*scale); c.height=Math.round(h*scale);
+function sheets(){return planSheets(items.length,+$('n').value,active,$('batch').checked,$('mixed').checked)}
+function paint(c,scale,sheet,layout=config(),source=items,options={cut:$('cut').checked,gray:$('gray').checked,cm:+$('cm').value}){
+  const {w,h,n,cols,rows,m,g}=layout; c.width=Math.round(w*scale); c.height=Math.round(h*scale);
   const ctx=c.getContext('2d'); ctx.fillStyle='white'; ctx.fillRect(0,0,c.width,c.height); ctx.save(); ctx.scale(c.width/w,c.height/h);
-  let cw=(w-2*m-(cols-1)*g)/cols, ch=(h-2*m-(rows-1)*g)/rows, requested=Math.max(0,+$('cm').value*10), limited=false;
+  let cw=(w-2*m-(cols-1)*g)/cols, ch=(h-2*m-(rows-1)*g)/rows, requested=Math.max(0,options.cm*10), limited=false;
   for(let i=0;i<n;i++){
     let x=m+i%cols*(cw+g), y=m+Math.floor(i/cols)*(ch+g);
-    if($('cut').checked){ ctx.strokeStyle='#888'; ctx.lineWidth=.2; ctx.setLineDash([1.5,1.5]); ctx.strokeRect(x,y,cw,ch); ctx.setLineDash([]) }
-    const it=$('mixed').checked?items[i%items.length]:items[active]; if(!it)continue;
+    if(options.cut){ ctx.strokeStyle='#888'; ctx.lineWidth=.2; ctx.setLineDash([1.5,1.5]); ctx.strokeRect(x,y,cw,ch); ctx.setLineDash([]) }
+    const it=source[sheet[i]]; if(!it)continue;
     let ratio=it.canvas.width/it.canvas.height, iw=Math.min(cw-2,(ch-2)*ratio,requested||Infinity), ih=iw/ratio;
     if(requested&&iw<requested-.1)limited=true;
     ctx.drawImage(it.canvas,x+(cw-iw)/2,y+(ch-ih)/2,iw,ih);
   }
   ctx.restore();
-  if($('gray').checked){ const im=ctx.getImageData(0,0,c.width,c.height),d=im.data; for(let i=0;i<d.length;i+=4){ const v=Math.round(.299*d[i]+.587*d[i+1]+.114*d[i+2]); d[i]=d[i+1]=d[i+2]=v } ctx.putImageData(im,0,0) }
+  if(options.gray){ const im=ctx.getImageData(0,0,c.width,c.height),d=im.data; for(let i=0;i<d.length;i+=4){ const v=Math.round(.299*d[i]+.587*d[i+1]+.114*d[i+2]); d[i]=d[i+1]=d[i+2]=v } ctx.putImageData(im,0,0) }
   return {limited,cw,ch};
 }
+function renderPreview(){
+  const plan=sheets();previewSheet=Math.max(0,Math.min(previewSheet,plan.length-1));
+  $('sheetLabel').textContent=plan.length?`${previewSheet+1} / ${plan.length} ページ`:'0 / 0 ページ';
+  $('prevSheet').disabled=previewSheet===0;$('nextSheet').disabled=previewSheet>=plan.length-1;
+  return paint(out,2.8,plan[previewSheet]||[]);
+}
+$('prevSheet').onclick=()=>{previewSheet--;renderPreview()};
+$('nextSheet').onclick=()=>{previewSheet++;renderPreview()};
 function draw(){
-  const a=config(), r=paint(out,2.8), people=Math.max(0,+$('students').value)+Math.max(0,+$('spares').value);
-  $('copies').textContent=$('mixed').checked?'混合配置：枚数は手動指定':`必要 ${Math.ceil(people/a.n)} 枚（${a.n}面）`;
-  $('layoutInfo').textContent=`1枠 約 ${(r.cw/10).toFixed(1)} × ${(r.ch/10).toFixed(1)} cm`+(r.limited?'｜指定幅は枠に収まるよう縮小されました':'')+($('mixed').checked&&items.length>a.n?'｜配置数を超える図は出力されません。配置数を増やしてください。':'');
+  const a=config(),plan=sheets(),r=renderPreview(),people=Math.max(0,+$('students').value)+Math.max(0,+$('spares').value);
+  $('copies').textContent=$('mixed').checked?'混合配置：枚数は手動指定':`各ページ ${Math.ceil(people/a.n)} 枚印刷（${a.n}面）`;
+  $('layoutInfo').textContent=`教材 ${items.length}点｜PDF ${plan.length}ページ｜1枠 約 ${(r.cw/10).toFixed(1)} × ${(r.ch/10).toFixed(1)} cm`+(r.limited?'｜表示中のページは指定幅より縮小されています':'')+(!$('batch').checked&&$('mixed').checked&&items.length>a.n?'｜全図を出力するには「すべての図をPDFにまとめる」をオンにしてください。':'');
   ['pdf','share','print'].forEach(id=>$(id).disabled=!items.length);
 }
-['paper','orient','n','cm','cut','gray','mixed','students','spares'].forEach(id=>$(id).addEventListener('input',draw));
-async function makePDF(){
-  const {w,h}=config(), c=document.createElement('canvas'); paint(c,Math.min(240/25.4,Math.sqrt(8000000/(w*h))));
-  const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.94)); if(!blob)throw Error('PDF画像を生成できません');
-  try { return makeImagePDF(new Uint8Array(await blob.arrayBuffer()),c.width,c.height,w,h); } finally {c.width=c.height=1;}
+['paper','orient','n','cm','cut','gray','mixed','batch','students','spares'].forEach(id=>$(id).addEventListener('input',()=>{previewSheet=0;draw()}));
+async function makePDF(version){
+  const layout=config(),{w,h}=layout,plan=sheets(),source=items.slice(),options={cut:$('cut').checked,gray:$('gray').checked,cm:+$('cm').value},pages=[];
+  const c=document.createElement('canvas');
+  try{
+    for(let i=0;i<plan.length;i++){
+      if(version!==exportVersion)throw Error('設定が変更されました');
+      message(`PDFを作成中…（${i+1}/${plan.length}ページ）`);
+      paint(c,Math.min(240/25.4,Math.sqrt(8000000/(w*h))),plan[i],layout,source,options);
+      const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.94));if(!blob)throw Error('PDF画像を生成できません');
+      pages.push({jpg:new Uint8Array(await blob.arrayBuffer()),width:c.width,height:c.height});
+    }
+    return makeMultiImagePDF(pages,w,h);
+  }finally{c.width=c.height=1}
 }
 let prepared=null, preparing=false, exportVersion=0;
 function message(t){$('exportStatus').textContent=t}
 function invalidate(){exportVersion++;prepared=null;if(latestURL){URL.revokeObjectURL(latestURL);latestURL=null} $('download').hidden=true;$('saveLink').hidden=true;$('imageFallback').hidden=true;$('share').disabled=true;message(items.length?'①でPDFを準備してください。':'')}
 const oldDraw=draw; draw=function(){oldDraw();invalidate()};
-['paper','orient','n','cm','cut','gray','mixed','students','spares'].forEach(id=>$(id).addEventListener('input',invalidate));
+
 $('pdf').onclick=async()=>{
  if(preparing||!items.length)return; preparing=true;const v=exportVersion;$('pdf').disabled=true;message('PDFを作成中…');
- try{const blob=await makePDF();if(v!==exportVersion)return; const name=`算数教材_${$('paper').value}_${$('n').value}面.pdf`;prepared={blob,name};if(latestURL)URL.revokeObjectURL(latestURL);latestURL=URL.createObjectURL(blob);const a=$('download');a.href=latestURL;a.target='_blank';a.rel='noopener';a.hidden=false;const dl=$('saveLink');dl.href=latestURL;dl.download=name;dl.hidden=false;$('share').disabled=false;message('PDF作成完了（'+Math.round(blob.size/1024)+' KB）。②を押して「ファイルに保存」を選択してください。')}
- catch(e){message('PDF作成エラー：'+e.message+'。下の印刷用画像を試してください。')}
+ try{const count=sheets().length; const blob=await makePDF(v);if(v!==exportVersion)return; const name=`算数教材_${$('paper').value}_${$('n').value}面_${count}ページ.pdf`;prepared={blob,name};if(latestURL)URL.revokeObjectURL(latestURL);latestURL=URL.createObjectURL(blob);const a=$('download');a.href=latestURL;a.target='_blank';a.rel='noopener';a.hidden=false;const dl=$('saveLink');dl.href=latestURL;dl.download=name;dl.hidden=false;$('share').disabled=false;message('PDF作成完了（'+count+'ページ・'+Math.round(blob.size/1024)+' KB）。②を押して「ファイルに保存」を選択してください。')}
+ catch(e){if(v!==exportVersion)return;message('PDF作成エラー：'+e.message+'。下の印刷用画像を試してください。')}
  finally{preparing=false;$('pdf').disabled=!items.length}
 };
 $('share').onclick=()=>{
  if(!prepared){message('先に①を押してください。');return}
  try{const f=new File([prepared.blob],prepared.name,{type:'application/pdf'});if(navigator.share&&(!navigator.canShare||navigator.canShare({files:[f]}))){navigator.share({files:[f]}).then(()=>message('共有操作が終了しました。保存先を確認してください。')).catch(e=>{if(e.name!=='AbortError')message('共有できませんでした。「PDFを直接開く」または予備のダウンロードを試してください。')})}else{message('この閲覧画面はファイル共有に非対応です。「PDFを直接開く」を試してください。')}}catch(e){message('共有できません：'+e.message+'。「PDFを直接開く」を試してください。')}
 };
-$('print').onclick=()=>{try{const c=document.createElement('canvas');const {w,h}=config();paint(c,Math.min(180/25.4,Math.sqrt(5000000/(w*h))));$('exportImage').src=c.toDataURL('image/jpeg',.95);c.width=c.height=1;$('imageFallback').hidden=false;message('印刷用画像を表示しました。画像を長押しして保存してください。画像はPDFと異なり原寸印刷は保証されません。')}catch(e){message('画像生成エラー：'+e.message)}};
+$('print').onclick=()=>{try{const c=document.createElement('canvas');const {w,h}=config();paint(c,Math.min(180/25.4,Math.sqrt(5000000/(w*h))),sheets()[previewSheet]||[]);$('exportImage').src=c.toDataURL('image/jpeg',.95);c.width=c.height=1;$('imageFallback').hidden=false;message('印刷用画像を表示しました。画像を長押しして保存してください。画像はPDFと異なり原寸印刷は保証されません。')}catch(e){message('画像生成エラー：'+e.message)}};
 setMode('crop'); clearBox(); draw();
 
 // Local-only registration, no network upload.
-const settingsIds=['paper','orient','n','cm','cut','gray','mixed','students','spares'];
+const settingsIds=['paper','orient','n','cm','cut','gray','mixed','batch','students','spares'];
 function storageMessage(t){$('storageStatus').textContent=t}
 function openDB(){return new Promise((resolve,reject)=>{const r=indexedDB.open('sansu-local-v1',1);r.onupgradeneeded=()=>r.result.createObjectStore('books');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);r.onblocked=()=>reject(new Error('別の画面を閉じてください'))})}
 async function dbAction(mode,fn){const db=await openDB();try{return await new Promise((resolve,reject)=>{const tx=db.transaction('books',mode);const req=fn(tx.objectStore('books'));tx.oncomplete=()=>resolve(req.result);tx.onabort=tx.onerror=()=>reject(tx.error||req.error||new Error('保存に失敗しました'))})}finally{db.close()}}

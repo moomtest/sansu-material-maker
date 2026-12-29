@@ -96,7 +96,7 @@
     <div class="controls">
       <h2>2　印刷設定</h2>
       <div id="items"></div>
-      <p class="hint" id="itemhint">切り抜いた図がここに並びます。複数の図を追加できます。</p>
+      <p class="hint" id="itemhint">切り抜いた図が追加順に並びます。別の教科書ページからも追加できます。</p>
 
       <div class="bar">
         <button id="board">黒板掲示用</button>
@@ -118,7 +118,8 @@
       <div class="bar">
         <label><input type="checkbox" id="cut" checked> 切り取り線</label>
         <label><input type="checkbox" id="gray"> 白黒</label>
-        <label><input type="checkbox" id="mixed"> 複数の図を1枚に配置</label>
+        <label><input type="checkbox" id="mixed"> 異なる図を1枚にまとめる</label>
+        <label><input type="checkbox" id="batch" checked> すべての図をPDFにまとめる</label>
       </div>
 
       <div class="bar">
@@ -130,11 +131,12 @@
     </div>
 
     <h2>3　印刷プレビュー</h2>
+    <div class="bar"><button id="prevSheet" aria-label="前の印刷ページ">◀</button><strong id="sheetLabel">0 / 0 ページ</strong><button id="nextSheet" aria-label="次の印刷ページ">▶</button></div>
     <div id="preview"><canvas id="out" width="600" height="849"></canvas></div>
     <div class="bar output-actions">
       <button class="primary wide" id="pdf">① PDFを準備する</button>
       <button class="wide" id="share">② PDFを共有・保存</button>
-      <button class="wide" id="print">印刷用画像を表示（予備）</button>
+      <button class="wide" id="print">表示中のページを画像にする（予備）</button>
       <div id="exportStatus" role="status" style="width:100%;line-height:1.6;color:#176a79"></div><a id="download" hidden style="padding:14px;border:1px solid #176a79;border-radius:10px;width:100%;text-align:center">PDFを直接開く</a><a id="saveLink" hidden style="padding:12px">PDFをダウンロード（予備）</a><div id="imageFallback" hidden style="width:100%"><p>画像を長押しして保存、または共有してください。PDFが保存できない場合の予備です。</p><img id="exportImage" style="width:100%;height:auto;border:1px solid #ccc"></div>
     </div>
     <p class="hint">画像は端末内で処理され、外部に送信されません。PDFは授業に必要な範囲で利用してください。</p>
