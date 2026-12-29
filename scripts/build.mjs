@@ -1,12 +1,12 @@
 import {cp,rm,mkdir,readFile,writeFile,readdir} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 await rm('dist',{recursive:true,force:true}); await mkdir('dist');
-const names=['index.html','main.js','core.js','book-index.js','style.css','manifest.webmanifest','sw.js','icon-192.png','icon-512.png'];
+const names=['index.html','main.js','core.js','shelf.js','book-index.js','style.css','manifest.webmanifest','sw.js','icon-192.png','icon-512.png'];
 const hash=createHash('sha256');
 hash.update(await readFile('scripts/build.mjs'));hash.update(await readFile('package-lock.json'));
 for(const name of names){const bytes=await readFile('app/'+name);hash.update(bytes);await cp('app/'+name,'dist/'+name)}
 const version=hash.digest('hex').slice(0,12),pdfDir='pdfjs-'+version;
-const assets=['main.js','core.js','book-index.js','style.css'];
+const assets=['main.js','core.js','shelf.js','book-index.js','style.css'];
 await mkdir('dist/'+pdfDir);
 const pdfRoot='node_modules/pdfjs-dist/';
 const libFiles=['legacy/build/pdf.mjs','legacy/build/pdf.worker.mjs','LICENSE'];

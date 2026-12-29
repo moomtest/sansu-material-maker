@@ -1,4 +1,5 @@
 
+import { createShelf, defaultName, KNOWN_UNITS, normalizeUnits, outlineUnits } from "./shelf.js";
 import { INDEX, SIZE, HEAD } from "./book-index.js";
 import { clamp, paperLayout, rectFromPoints, planSheets, makeMultiImagePDF, applyWhiteMasks } from "./core.js";
 const $=id=>document.getElementById(id), page=$('page'), stage=$('stage'), sel=$('selection'), out=$('out'), boxLabel=$('boxLabel'), viewport=$('viewport');
@@ -6,6 +7,8 @@ let selectionVersion=0;
 let previewSheet=0;
 let file=null,cur=1,box=null,gesture=null,items=[],active=0,token=0,mode='crop',latestURL=null,ready=false;
 let book=null,opening=null,renderTask=null;
+let catalog=[],shelfBusy=false;
+const shelf=createShelf();
 function status(s){$('status').textContent=s}
 
 function clearBox(){box=null;$('add').disabled=$('addMasked').disabled=true;sel.style.display='none';boxLabel.style.display='none'}
@@ -39,23 +42,36 @@ async function pdfLibrary(){
 }
 function stopRendering(){if(renderTask){renderTask.cancel();renderTask=null}}
 function pageNumber(i){return book?.known&&i>2?i-2:i}
+function fillUnits(){
+  const el=$('unit');el.replaceChildren(new Option('単元を選択',''));
+  for(const u of book?.units||[])el.append(new Option(u.title+'（PDF '+u.page+'）',String(u.page)));
+  $('unitLabel').hidden=!book?.units?.length;el.disabled=!book?.units?.length;
+}
+function renderShelf(){
+  const sel=$('savedBooks');sel.replaceChildren(new Option(catalog.length?'登録済みから選択':'登録済みの教科書はありません',''));
+  for(const r of catalog)sel.append(new Option(r.name+(r.count?'（'+r.count+'ページ）':''),r.id));
+  sel.value=book?.recordId||'';sel.disabled=!catalog.length||shelfBusy;
+}
 function setBookControls(){
   const known=!!book?.known, count=book?.count||0;
-  $('bookName').textContent=file?file.name+'（'+count+' PDFページ）':'PDF未選択';
+  $('bookName').textContent=book?book.name+'（'+count+' PDFページ）':'PDF未選択';
   $('pageKind').textContent=known?'教科書':'PDF';$('pageTotal').textContent=count?(known?count-2:count):'—';
-  $('pn').max=String(Math.max(1,known?count-2:count));$('unitLabel').hidden=!known;
-  $('cover').textContent=known?'表紙・目次':'先頭ページ';$('unit').value='';
-  for(const id of ['pn','go','prev','next','cover','unit'])$(id).disabled=!book;
-  $('rememberPDF').disabled=!book;
+  $('pn').max=String(Math.max(1,known?count-2:count));
+  $('cover').textContent=known?'表紙・目次':'先頭ページ';
+  for(const id of ['pn','go','prev','next','cover'])$(id).disabled=!book;
+  $('rememberPDF').disabled=!book||!!book.recordId||shelfBusy;
+  $('rememberPDF').textContent=book?.recordId?'登録済み':'このPDFを本棚に登録';
+  $('editBook').disabled=!book?.recordId||shelfBusy;$('forgetPDF').disabled=!book?.recordId||shelfBusy;
+  fillUnits();renderShelf();
 }
-async function openBook(f,{resume=null,registered=false}={}){
+async function openBook(f,{resume=null,record=null}={}){
   if(!f)return;
   const selected=++selectionVersion;++token;stopRendering();ready=false;gesture=null;clearBox();
   const previous=book;book=null;file=null;setBookControls();
   if(opening){opening.destroy().catch(()=>{});opening=null}
   if(previous?.task)previous.task.destroy().catch(()=>{});
   page.width=600;page.height=300;status('PDFを読み込み中…');
-  $('bookName').textContent=f.name;
+  $('bookName').textContent=record?.name||f.name;
   let task=null;
   try{
     const head=Array.from(new Uint8Array(await f.slice(0,32).arrayBuffer()),v=>v.toString(16).padStart(2,'0')).join('');
@@ -76,8 +92,20 @@ async function openBook(f,{resume=null,registered=false}={}){
       doc=await task.promise;count=doc.numPages;
     }
     if(selected!==selectionVersion){if(task)await task.destroy();return}
-    opening=null;file=f;book={known,doc,count,task};cur=1;setBookControls();
-    storageMessage(registered?'登録済みのPDFを開きました。':'必要に応じて「教科書を端末に登録」を押してください。');
+    opening=null;file=f;
+    const units=Array.isArray(record?.units)?record.units.filter(u=>u.page>=1&&u.page<=count):known?KNOWN_UNITS.map(u=>({...u})):[];
+    const source=book={known,doc,count,task,name:record?.count?record.name:defaultName(f,known),recordId:record?.id||null,units};
+    if(!known&&!Array.isArray(record?.units)){
+      source.outlinePromise=outlineUnits(doc).then(result=>{if(book===source&&!source.unitsEdited){source.units=result;fillUnits()}return result}).catch(()=>[]);
+    }
+    if(record&&!record.count){
+      // Complete metadata for the legacy registration without writing its PDF again.
+      source.metadataPromise=(async()=>{if(source.outlinePromise)await source.outlinePromise;if(book!==source)return;
+        try{catalog=await shelf.save({...record,name:source.name,count,units:source.units});renderShelf()}catch{}
+      })();
+    }
+    cur=1;setBookControls();if(source.recordId)try{localStorage.setItem('sansu-last-book',source.recordId)}catch{}
+    storageMessage(record?'登録済みの教科書を開きました。':'必要に応じて「このPDFを本棚に登録」を押してください。');
     await load(resume??(known?3:1));
   }catch(e){
     if(task)task.destroy().catch(()=>{});
@@ -107,7 +135,7 @@ async function load(i){
       await task.promise;if(t!==token)return;
       page.width=temp.width;page.height=temp.height;page.getContext('2d').drawImage(temp,0,0);
     }
-    ready=true;try{localStorage.setItem('sansu-page',String(i));localStorage.setItem('sansu-book-key',file.name+'|'+file.size+'|'+file.lastModified)}catch(e){}
+    ready=true;try{localStorage.setItem('sansu-page',String(i));localStorage.setItem('sansu-book-key',file.name+'|'+file.size+'|'+file.lastModified);if(source.recordId)localStorage.setItem('sansu-page:'+source.recordId,String(i))}catch(e){}
     viewport.scrollTop=viewport.scrollLeft=0;cur=i;$('pn').value=source.known?Math.max(1,i-2):i;
     status(source.known?(i===1?'表紙を表示しています。':i===2?'目次を表示しています。':`教科書 ${i-2}ページ（PDF ${i}/${source.count}）を表示しています。`):`PDF ${i}/${source.count}ページを表示しています。`);
   }catch(e){if(t===token)status('ページを読み込めませんでした。別のページを選ぶか、PDFを選び直してください。')}
@@ -117,7 +145,7 @@ $('go').onclick=()=>load(Number($('pn').value)+(book?.known?2:0));
 $('pn').onkeydown=e=>{if(e.key==='Enter')$('go').click()};
 $('prev').onclick=()=>load(cur-1);$('next').onclick=()=>load(cur+1);
 $('cover').onclick=()=>load(book?.known&&cur===1?2:1);
-$('unit').onchange=e=>{if(book?.known&&e.target.value)load(Number(e.target.value)+2)};
+$('unit').onchange=e=>{if(book&&e.target.value)load(Number(e.target.value))};
 setBookControls();
 $('zoom').onchange=e=>{stage.style.width=e.target.value+'%'; stage.style.maxWidth='none'; if(+e.target.value===100){viewport.scrollLeft=0;viewport.scrollTop=0}};
 function point(e){const r=page.getBoundingClientRect(); return {x:clamp((e.clientX-r.left)/r.width,0,1), y:clamp((e.clientY-r.top)/r.height,0,1)}}
@@ -195,8 +223,8 @@ function cropCanvas(){
   return c;
 }
 function addItem(it){items.push(it);active=items.length-1;previewSheet=sheets().length-1;refresh();clearBox();status('教材を追加しました。続けて別の範囲を選べます。')}
-$('add').onclick=()=>{const c=cropCanvas();if(c)addItem({canvas:c,url:c.toDataURL('image/jpeg',.86),p:pageNumber(cur),bookName:file?.name||''})};
-$('addMasked').onclick=()=>{const c=cropCanvas();if(c)openMask({canvas:c,p:pageNumber(cur),bookName:file?.name||''},null)};
+$('add').onclick=()=>{const c=cropCanvas();if(c)addItem({canvas:c,url:c.toDataURL('image/jpeg',.86),p:pageNumber(cur),bookName:book?.name||file?.name||''})};
+$('addMasked').onclick=()=>{const c=cropCanvas();if(c)openMask({canvas:c,p:pageNumber(cur),bookName:book?.name||file?.name||''},null)};
 function refresh(){
   const el=$('items'); el.replaceChildren();
   items.forEach((it,i)=>{
@@ -351,14 +379,92 @@ setMode('crop'); clearBox(); draw();
 // Local-only registration, no network upload.
 const settingsIds=['paper','orient','n','cm','cut','gray','mixed','batch','students','spares'];
 function storageMessage(t){$('storageStatus').textContent=t}
-function openDB(){return new Promise((resolve,reject)=>{const r=indexedDB.open('sansu-local-v1',1);r.onupgradeneeded=()=>r.result.createObjectStore('books');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);r.onblocked=()=>reject(new Error('別の画面を閉じてください'))})}
-async function dbAction(mode,fn){const db=await openDB();try{return await new Promise((resolve,reject)=>{const tx=db.transaction('books',mode);const req=fn(tx.objectStore('books'));tx.oncomplete=()=>resolve(req.result);tx.onabort=tx.onerror=()=>reject(tx.error||req.error||new Error('保存に失敗しました'))})}finally{db.close()}}
-$('rememberPDF').onclick=async()=>{if(!file)return;const f=file;$('rememberPDF').disabled=true;storageMessage('教科書を端末内に登録中…');try{await dbAction('readwrite',s=>s.put(f,'textbook'));storageMessage('登録完了。次回はこのPDFを自動で開きます。')}catch(e){storageMessage('登録できません：'+e.message+'。毎回ファイルを選択できます。')}finally{$('rememberPDF').disabled=!book}};
-$('forgetPDF').onclick=async()=>{try{await dbAction('readwrite',s=>s.delete('textbook'));storageMessage('端末への登録を解除しました。現在開いている教科書は引き続き使えます。')}catch(e){storageMessage('解除できません：'+e.message)}};
+let shelfLoaded=null,editorSource=null,editorSaving=false;
+function initShelf(){
+  if(!shelfLoaded)shelfLoaded=shelf.list().then(all=>{catalog=all;renderShelf();return all}).catch(e=>{shelfLoaded=null;throw e});
+  return shelfLoaded
+}
+async function openSaved(id,resume=null){
+  const request=++selectionVersion;
+  try{
+    const all=await shelf.list();if(request!==selectionVersion)return;catalog=all;
+    const record=all.find(x=>x.id===id);if(!record)throw Error('登録済みの教科書が見つかりません');
+    const saved=await shelf.read(id);if(request!==selectionVersion)return;
+    if(!saved)throw Error('PDFデータが見つかりません');
+    const f=saved instanceof File?saved:new File([saved],record.fileName||'教科書.pdf',{type:'application/pdf',lastModified:record.lastModified||0});
+    let last=resume;try{last=Number(localStorage.getItem('sansu-page:'+id))||last}catch{}
+    await openBook(f,{resume:last,record});
+  }catch(e){if(request===selectionVersion){storageMessage('教科書を開けません：'+e.message);renderShelf()}}
+}
+$('savedBooks').onchange=e=>{if(e.target.value)openSaved(e.target.value)};
+const bookDialog=$('bookEditor');
+function addUnitRow(title='',page=''){
+  const row=document.createElement('div');row.className='unit-row';
+  const name=document.createElement('input');name.type='text';name.value=title;name.placeholder='単元名';name.setAttribute('aria-label','単元名');
+  const pn=document.createElement('input');pn.type='number';pn.min='1';pn.max=String(editorSource?.count||1);pn.step='1';pn.value=String(page);pn.placeholder='ページ';pn.setAttribute('aria-label','PDFページ');
+  const del=document.createElement('button');del.textContent='×';del.setAttribute('aria-label','この単元を削除');del.onclick=()=>row.remove();
+  row.append(name,pn,del);$('unitRows').append(row);return name
+}
+async function openBookEditor(){
+  if(!book||shelfBusy||editorSaving)return;const source=book;
+  shelfBusy=true;setBookControls();
+  try{
+    await initShelf();
+    if(source.outlinePromise)await source.outlinePromise;
+    if(source.metadataPromise)await source.metadataPromise;
+    if(book!==source)return;
+    editorSource=source;$('bookTitle').value=source.name;$('unitRows').replaceChildren();
+    for(const u of source.units)addUnitRow(u.title,u.page);
+    $('bookEditorTitle').textContent=source.recordId?'教科書名・単元を編集':'教科書を本棚に登録';
+    $('saveBook').textContent=source.recordId?'変更を保存':'登録する';
+    $('bookEditorHint').textContent=source.units.length?'単元名と開始ページを確認・編集できます。':'PDFにしおりがない場合は、単元名と開始ページを一度登録すると次回から選択できます。';
+    $('bookEditStatus').textContent='';bookDialog.showModal();
+  }catch(e){storageMessage('本棚を利用できません：'+e.message)}
+  finally{shelfBusy=false;setBookControls()}
+}
+$('rememberPDF').onclick=openBookEditor;$('editBook').onclick=openBookEditor;
+$('addUnit').onclick=()=>addUnitRow().focus();$('addCurrentUnit').onclick=()=>addUnitRow('',cur).focus();
+$('cancelBook').onclick=()=>{if(!editorSaving)bookDialog.close()};
+bookDialog.addEventListener('cancel',e=>{if(editorSaving)e.preventDefault()});
+bookDialog.addEventListener('close',()=>{editorSource=null});
+$('saveBook').onclick=async()=>{
+  if(!editorSource||editorSaving)return;
+  const source=editorSource,f=file,name=$('bookTitle').value.trim();
+  if(!name){$('bookEditStatus').textContent='教科書名を入力してください。';return}
+  let units;
+  try{units=normalizeUnits([...$('unitRows').children].map(row=>({title:row.children[0].value,page:row.children[1].value})),source.count)}catch(e){$('bookEditStatus').textContent=e.message;return}
+  const id=source.recordId||'book:'+crypto.randomUUID();
+  const record={id,name,fileName:f.name,size:f.size,lastModified:f.lastModified||0,count:source.count,units};
+  editorSaving=true;$('saveBook').disabled=$('cancelBook').disabled=true;$('bookEditStatus').textContent='端末内に保存中…';
+  try{
+    catalog=await shelf.save(record,source.recordId?null:f);
+    if(book===source){source.recordId=id;source.name=name;source.units=units;source.unitsEdited=true;try{localStorage.setItem('sansu-last-book',id);localStorage.setItem('sansu-page:'+id,String(cur))}catch{};setBookControls()}
+    storageMessage('「'+name+'」を本棚に保存しました。');bookDialog.close();
+  }catch(e){$('bookEditStatus').textContent='保存できません：'+(e.name==='QuotaExceededError'?'端末の空き容量が不足している可能性があります。':e.message)}
+  finally{editorSaving=false;$('saveBook').disabled=$('cancelBook').disabled=false}
+};
+$('forgetPDF').onclick=async()=>{
+  const source=book,id=source?.recordId;if(!id||shelfBusy)return;
+  if(!confirm('「'+source.name+'」の本棚登録を解除しますか？ 元のPDFファイルや作成中の教材は削除されません。'))return;
+  shelfBusy=true;setBookControls();
+  try{catalog=await shelf.remove(id);if(book===source)source.recordId=null;try{if(localStorage.getItem('sansu-last-book')===id)localStorage.removeItem('sansu-last-book');localStorage.removeItem('sansu-page:'+id)}catch{};storageMessage('本棚から登録を解除しました。現在のPDFは引き続き使えます。')}
+  catch(e){storageMessage('登録解除できません：'+e.message)}
+  finally{shelfBusy=false;setBookControls()}
+};
 function saveSettings(){try{localStorage.setItem('sansu-settings',JSON.stringify(Object.fromEntries(settingsIds.map(id=>[id,$(id).type==='checkbox'?$(id).checked:$(id).value]))))}catch(e){}}
 settingsIds.forEach(id=>$(id).addEventListener('input',saveSettings));
 ['board','hand'].forEach(id=>$(id).addEventListener('click',saveSettings));
-async function restore(){let last=null,key=null;try{const a=JSON.parse(localStorage.getItem('sansu-settings')||'{}');for(const id of settingsIds){if(!(id in a))continue;if($(id).type==='checkbox')$(id).checked=!!a[id];else $(id).value=a[id]}last=Number(localStorage.getItem('sansu-page'))||null;key=localStorage.getItem('sansu-book-key');draw()}catch(e){}try{const f=await dbAction('readonly',s=>s.get('textbook'));if(f&&!selectionVersion){const matching=key===f.name+'|'+f.size+'|'+f.lastModified||(!key&&f.size===SIZE);await openBook(f,{resume:matching?last:null,registered:true})}else if(!selectionVersion)storageMessage('PDFを選択してから「教科書を端末に登録」を押してください。')}catch(e){if(!selectionVersion)storageMessage('自動読み込みが利用できません。ファイルからPDFを選んでください。')}}
+async function restore(){
+  let last=null,key=null,lastId=null;
+  try{const a=JSON.parse(localStorage.getItem('sansu-settings')||'{}');for(const id of settingsIds){if(!(id in a))continue;if($(id).type==='checkbox')$(id).checked=!!a[id];else $(id).value=a[id]}
+    last=Number(localStorage.getItem('sansu-page'))||null;key=localStorage.getItem('sansu-book-key');lastId=localStorage.getItem('sansu-last-book');draw()}catch(e){}
+  try{
+    await initShelf();if(selectionVersion)return;
+    const r=catalog.find(x=>x.id===lastId)||catalog[0];
+    if(r){const matching=key===r.fileName+'|'+r.size+'|'+r.lastModified||(!key&&r.size===SIZE);await openSaved(r.id,matching?last:null)}
+    else storageMessage('PDFを選び「このPDFを本棚に登録」を押すと、次回から一覧で選べます。');
+  }catch(e){if(!selectionVersion)storageMessage('本棚を読み込めません。ファイルからPDFを選択してください。')}
+}
 
 restore();
 if('serviceWorker' in navigator && (location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1')){

@@ -1,0 +1,38 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { IDBFactory } from 'fake-indexeddb';
+import { createShelf, normalizeUnits, outlineUnits, KNOWN_UNITS } from '../app/shelf.js';
+const makeFile=(name,content)=>new File([content],name,{type:'application/pdf',lastModified:123});
+const meta=(id,name,file,units=[])=>({id,name,fileName:file.name,size:file.size,lastModified:file.lastModified,count:25,units});
+test('multiple PDF files and distinct chapter metadata persist independently',async()=>{
+ const db=new IDBFactory(),s=createShelf(db);assert.deepEqual(await s.list(),[]);
+ const a=makeFile('a.pdf','first original'),b=makeFile('b.pdf','second original');
+ await Promise.all([s.save(meta('book:a','学校図書 5年上',a,[{title:'小数',page:4}]),a),s.save(meta('book:b','別教科書',b,[{title:'体積',page:20}]),b)]);
+ const reopened=createShelf(db),list=await reopened.list();assert.equal(list.length,2);
+ assert.deepEqual(list.find(x=>x.id==='book:a').units,[{title:'小数',page:4}]);
+ assert.deepEqual(list.find(x=>x.id==='book:b').units,[{title:'体積',page:20}]);
+ assert.equal(await (await reopened.read('book:a')).text(),'first original');assert.equal(await (await reopened.read('book:b')).text(),'second original');
+ await reopened.save({...list.find(x=>x.id==='book:a'),name:'新しい表示名',units:[{title:'小数',page:5}]});
+ assert.equal((await reopened.list()).find(x=>x.id==='book:a').name,'新しい表示名');
+ assert.equal(await (await reopened.read('book:a')).text(),'first original');
+ await reopened.remove('book:b');assert.equal(await reopened.read('book:b'),undefined);assert.equal((await reopened.list()).length,1);
+ assert.equal(await (await reopened.read('book:a')).text(),'first original');
+});
+test('legacy single-file registration is migrated without deleting its PDF',async()=>{
+ const db=new IDBFactory(),file=makeFile('old.pdf','original PDF bytes');
+ await new Promise((resolve,reject)=>{const r=db.open('sansu-local-v1',1);r.onupgradeneeded=()=>r.result.createObjectStore('books');r.onsuccess=()=>{const conn=r.result,t=conn.transaction('books','readwrite');t.objectStore('books').put(file,'textbook');t.oncomplete=()=>{conn.close();resolve()};t.onerror=reject};r.onerror=reject});
+ const s=createShelf(db),list=await s.list();assert.equal(list.length,1);assert.equal(list[0].id,'textbook');
+ assert.equal(await (await s.read('textbook')).text(),'original PDF bytes');
+ await s.save({...list[0],name:'旧教科書',count:80,units:[{title:'単元',page:10}]});
+ assert.equal((await s.list()).length,1);assert.equal(await (await s.read('textbook')).text(),'original PDF bytes');
+});
+test('unit starts use actual PDF pages, validation and chronological order',()=>{
+ assert.deepEqual(normalizeUnits([{title:' B ',page:'8'},{title:'A',page:2},{title:'A',page:2}],10),[{title:'A',page:2},{title:'B',page:8}]);
+ assert.throws(()=>normalizeUnits([{title:'X',page:11}],10));assert.throws(()=>normalizeUnits([{title:'',page:2}],10));
+ assert.deepEqual(KNOWN_UNITS.find(x=>x.title==='体積'),{title:'体積',page:92});
+});
+test('PDF bookmark extraction handles explicit, named and nested destinations',async()=>{
+ const doc={numPages:20,getOutline:async()=>[{title:'章2',dest:[9],items:[{title:'節',dest:'chapter3'}]},{title:'外部リンク',url:'https://example.invalid'},{title:'章1',dest:[{num:5,gen:0}]},{title:'無効',dest:[99]}],getDestination:async()=>[14],getPageIndex:async()=>1};
+ assert.deepEqual(await outlineUnits(doc),[{title:'章1',page:2},{title:'章2',page:10},{title:'節',page:15}]);
+ assert.deepEqual(await outlineUnits({...doc,getOutline:async()=>null}),[]);
+});

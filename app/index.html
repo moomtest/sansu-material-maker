@@ -12,11 +12,16 @@
 <main>
   <section id="source">
     <h2>1　教科書から切り抜く</h2>
-    <label for="file">教科書・資料のPDFを選択</label>
-    <input id="file" type="file" accept="application/pdf,.pdf">
-    <p id="bookName" class="hint">PDF未選択</p>
-<div class="bar"><button id="rememberPDF" disabled>教科書を端末に登録</button><button id="forgetPDF">登録を解除</button></div>
-<p class="hint" id="storageStatus" role="status">教科書はこの端末のブラウザ内に保存できます。</p>
+    <div class="book-shelf">
+      <label for="savedBooks">登録済みの教科書</label>
+      <select id="savedBooks" disabled><option value="">読み込み中…</option></select>
+      <div class="bar shelf-actions"><button id="editBook" disabled>教科書名・単元を編集</button><button id="forgetPDF" class="warn" disabled>選択中の登録を解除</button></div>
+      <label for="file">新しい教科書・資料のPDFを開く</label>
+      <input id="file" type="file" accept="application/pdf,.pdf">
+      <button id="rememberPDF" class="primary wide" disabled>このPDFを本棚に登録</button>
+      <p id="bookName" class="hint">PDF未選択</p>
+      <p class="hint" id="storageStatus" role="status">教科書はこの端末内だけに保存されます。</p>
+    </div>
 <p class="hint" id="offlineStatus" role="status">オフライン利用の準備を確認しています。</p>
 <button id="updateApp" class="ghost" hidden>最新版に更新</button>
     <p id="status">教科書や資料のPDFを選択してください。</p>
@@ -31,20 +36,7 @@
 
     <div class="bar">
       <label id="unitLabel" hidden>単元
-        <select id="unit">
-          <option value="">選択</option>
-          <option value="2">分数のたし算とひき算</option>
-          <option value="20">分数と小数・整数</option>
-          <option value="32">割合 (1)</option>
-          <option value="46">図形の面積</option>
-          <option value="72">正多角形と円</option>
-          <option value="90">体積</option>
-          <option value="108">割合 (2)</option>
-          <option value="119">いろいろなグラフ</option>
-          <option value="128">立体</option>
-          <option value="140">データの活用</option>
-          <option value="144">5年のまとめ</option>
-        </select>
+        <select id="unit"><option value="">単元を選択</option></select>
       </label>
       <label>表示
         <select id="zoom">
@@ -147,6 +139,21 @@
     <p class="hint">画像は端末内で処理され、外部に送信されません。PDFは授業に必要な範囲で利用してください。</p>
   </section>
 </main>
+<dialog id="bookEditor" aria-labelledby="bookEditorTitle">
+  <div class="book-panel">
+    <h2 id="bookEditorTitle">教科書を本棚に登録</h2>
+    <label for="bookTitle">教科書名</label>
+    <input id="bookTitle" type="text" maxlength="120" placeholder="例：学校図書　5年上">
+    <h3>単元別のページ移動</h3>
+    <p class="hint" id="bookEditorHint"></p>
+    <p class="hint">ページ番号はPDFの先頭から数えた番号です。教科書に印刷されたページ番号とは異なることがあります。</p>
+    <div class="unit-head"><span>単元名</span><span>PDFページ</span><span></span></div>
+    <div id="unitRows"></div>
+    <div class="bar"><button id="addUnit">＋ 単元を追加</button><button id="addCurrentUnit" class="ghost">＋ 表示中のページを追加</button></div>
+    <p class="hint" id="bookEditStatus" role="status"></p>
+    <div class="bar book-footer"><button id="cancelBook">キャンセル</button><button id="saveBook" class="primary">登録する</button></div>
+  </div>
+</dialog>
 <dialog id="maskEditor" aria-labelledby="maskTitle">
   <div class="mask-panel">
     <div class="mask-heading"><h2 id="maskTitle">不要部分を白く消す</h2><button id="maskCancel">キャンセル</button></div>
