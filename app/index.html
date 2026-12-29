@@ -7,27 +7,30 @@
 <link rel="stylesheet" href="./style.css">
 <header>
   <h1>算数教材メーカー〈iPad・Apple Pencil版〉</h1>
-  <p>学校図書 5年 下｜Apple Pencilで範囲選択・指で紙面移動</p>
+  <p>PDF教材対応｜Apple Pencilで範囲選択・指で紙面移動</p>
 </header>
 <main>
   <section id="source">
     <h2>1　教科書から切り抜く</h2>
+    <label for="file">教科書・資料のPDFを選択</label>
     <input id="file" type="file" accept="application/pdf,.pdf">
+    <p id="bookName" class="hint">PDF未選択</p>
 <div class="bar"><button id="rememberPDF" disabled>教科書を端末に登録</button><button id="forgetPDF">登録を解除</button></div>
 <p class="hint" id="storageStatus" role="status">教科書はこの端末のブラウザ内に保存できます。</p>
 <p class="hint" id="offlineStatus" role="status">オフライン利用の準備を確認しています。</p>
-    <p id="status">添付された教科書PDFと同じファイルを選択してください。</p>
+<button id="updateApp" class="ghost" hidden>最新版に更新</button>
+    <p id="status">教科書や資料のPDFを選択してください。</p>
 
     <div class="bar">
       <button id="prev">◀</button>
-      <label>教科書 <input id="pn" type="number" min="1" max="176" value="46"> ページ</label>
+      <label><span id="pageKind">PDF</span> <input id="pn" type="number" min="1" max="1" value="1"> / <span id="pageTotal">—</span> ページ</label>
       <button id="go">移動</button>
       <button id="next">▶</button>
-      <button id="cover">表紙・目次</button>
+      <button id="cover">先頭ページ</button>
     </div>
 
     <div class="bar">
-      <label>単元
+      <label id="unitLabel" hidden>単元
         <select id="unit">
           <option value="">選択</option>
           <option value="2">分数のたし算とひき算</option>

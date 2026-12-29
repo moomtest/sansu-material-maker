@@ -3,10 +3,10 @@
 
 # 算数教材メーカー（iPad向け PWA）
 
-教科書画像は端末内でのみ処理。元の学校図書5年下PDF（178ページ、122738182 bytes）専用の軽量JPEG抽出方式。別版のPDFには対応しない。教科書PDFをリポジトリやWebサーバーに置かないこと。
+教科書画像は端末内でのみ処理。任意のPDFをPDF.jsで端末内表示します。元の学校図書5年下PDF（178ページ、122738182 bytes）は従来の軽量JPEG抽出方式も維持。教科書PDFをリポジトリやWebサーバーに置かないこと。
 
 ## 開発
-Node.js 22 で `npm run check` → `npm test` → `npm run build`。外部npm依存なし。`python -m http.server 8080 --directory dist` で動作確認。`app/` に機能別モジュール、`test/` にテスト、`scripts/` にビルド処理。distは許可リストのファイルのみ。
+Node.js 22 で `npm ci` → `npm run check` → `npm test` → `npm run build`。PDF.js（バージョン固定）を使用。テストでは @napi-rs/canvas を使用。`python -m http.server 8080 --directory dist` で動作確認。`app/` に機能別モジュール、`test/` にテスト、`scripts/` にビルド処理。distは許可リストのファイルのみ。
 
 ## GitHub Pages 公開
 新規リポジトリを作り、このZIPの中身（隠しファイルを含む）をmainにコミット。Settings → Pages → Source: GitHub Actions。ActionsからTest and deploy Pagesを実行。公開URLをSafariで開く。公開リポジトリには教科書PDF・児童情報・秘密情報を含めない。学校の業務端末での利用可否は校内規則を確認。
@@ -15,7 +15,7 @@ Node.js 22 で `npm run check` → `npm test` → `npm run build`。外部npm依
 Safariの共有→ホーム画面に追加。ホーム画面から起動しファイルアプリ内の元PDFを選ぶ。必要なら端末内に登録。Pencilで囲み、四隅で調整して教材追加。印刷形式を選び①PDF準備→②共有・保存→ファイルに保存。PDF共有に失敗した場合は直接開く・ダウンロード・画像の代替手段。ブラウザの保存容量やデータ消去により教科書は再登録が必要な場合あり。iPad実機確認は必要。
 
 ## 今後
-PDF.jsによる汎用PDF対応、TypeScript化、Viteによるバンドル、Playwright CIは依存ライブラリを取得できる環境で段階導入。現在はES ModulesとNode標準テスト、GitHub Actionsを使用。Vercel・Supabase不要。
+TypeScript化、Viteによるバンドル、Playwright CIは今後の検討事項。現在はES Modules、PDF.js、Node標準テスト、GitHub Actionsを使用。Vercel・Supabase不要。
 
 
 ## 複数ページPDF
@@ -23,3 +23,6 @@ PDF.jsによる汎用PDF対応、TypeScript化、Viteによるバンドル、Pla
 
 ## 不要部分の白塗り
 「不要部分を消して追加」または各教材の「不要部分を消す」から、Apple Pencil・指で矩形を描いて複数箇所を白く消せます。印刷プレビューからも編集可能。拡大と移動、1つ戻す、すべて元に戻すに対応。元の切り抜きは端末のメモリにのみ保持し、PDFや印刷画像には白塗り後の画像だけが含まれます。
+
+## 任意のPDF
+PDFを選択すると最初のページを表示し、総ページ数を取得します。一般のPDFでは物理PDFページ番号を使用し、元の学校図書5年下のみ教科書ページと単元ジャンプを維持します。別のPDFを開いても追加済みの教材は保持。端末への登録は1ファイルで、登録ボタンを押したときに置き換わります。PDF.js本体・ワーカー・日本語CMap・フォント・WASMも同梱してオフライン対応。PDFはアップロードしません。大容量・特殊PDFや古い端末では表示できない可能性があります。旧版が残る場合は /latest.html をSafariで開いてください。
