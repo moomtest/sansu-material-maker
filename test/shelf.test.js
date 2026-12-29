@@ -36,3 +36,21 @@ test('PDF bookmark extraction handles explicit, named and nested destinations',a
  assert.deepEqual(await outlineUnits(doc),[{title:'章1',page:2},{title:'章2',page:10},{title:'節',page:15}]);
  assert.deepEqual(await outlineUnits({...doc,getOutline:async()=>null}),[]);
 });
+
+import { detectPreset, automaticPreset, presetUnits } from '../app/shelf.js';
+test('recognizes the actual grade-5 upper filename and fills all units locally',()=>{
+ const id=detectPreset('C学校図書 小学校算数5年上.pdf');assert.equal(id,'gakuto5-upper');
+ assert.equal(detectPreset('学校図書　算数５年上'),id);
+ assert.equal(detectPreset('学校図書　理科５年上'),null);
+ assert.equal(detectPreset('他社 算数5年上.pdf'),null);
+ const candidate=automaticPreset(id,180);assert.equal(candidate.units.length,11);assert.deepEqual(candidate.units[0],{title:'小数と整数',page:14});
+ assert.deepEqual(candidate.units.find(x=>x.title==='図形の角'),{title:'図形の角',page:134});
+});
+test('one confirmed first-unit page recalibrates every unit without guessing individual offsets',()=>{
+ const id='gakuto5-upper',adjusted=presetUnits(id,16,180);
+ assert.equal(adjusted[0].page,16);assert.equal(adjusted.find(x=>x.title==='図形の角').page,136);
+ assert.equal(adjusted.at(-1).page,149);
+ assert.equal(automaticPreset(id,100),null);
+ assert.throws(()=>presetUnits(id,'',180));assert.throws(()=>presetUnits(id,50,150));
+ assert.equal(automaticPreset('gakuto5-lower',178).units.find(x=>x.title==='体積').page,92);
+});

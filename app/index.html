@@ -48,6 +48,7 @@
       </label>
     </div>
 
+    <p id="unitPresetHint" class="hint" hidden>単元の開始ページは候補です。本棚の編集画面でPDFページとのずれを確認できます。</p>
     <div class="modebox">
       <span class="modeTitle">操作モード</span>
       <button id="cropMode" class="active">Pencilで選択</button>
@@ -147,6 +148,15 @@
     <h3>単元別のページ移動</h3>
     <p class="hint" id="bookEditorHint"></p>
     <p class="hint">ページ番号はPDFの先頭から数えた番号です。教科書に印刷されたページ番号とは異なることがあります。</p>
+    <div class="preset-box">
+      <label for="presetSelect">教科書の単元ひな形</label>
+      <select id="presetSelect"><option value="">ひな形を選択</option><option value="gakuto5-upper">学校図書 5年上（令和6年度版）</option><option value="gakuto5-lower">学校図書 5年下（令和6年度版）</option></select>
+      <div id="presetOffset" hidden>
+        <p class="hint" id="presetExplain"></p>
+        <div class="bar"><label>最初の単元のPDFページ <input id="presetFirstPage" type="number" min="1" step="1" inputmode="numeric"></label><button id="applyPreset" class="ghost">全単元に反映</button><button id="previewPreset">ページを確認</button></div>
+        <div id="presetPreviewArea" hidden><canvas id="presetPreview"></canvas><p class="hint" id="presetPreviewStatus"></p></div>
+      </div>
+    </div>
     <div class="unit-head"><span>単元名</span><span>PDFページ</span><span></span></div>
     <div id="unitRows"></div>
     <div class="bar"><button id="addUnit">＋ 単元を追加</button><button id="addCurrentUnit" class="ghost">＋ 表示中のページを追加</button></div>

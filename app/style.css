@@ -103,3 +103,9 @@ body.mask-open{overflow:hidden}
 .book-footer{justify-content:flex-end}
 .book-footer .primary{min-width:120px}
 @media(max-width:600px){.unit-head,.unit-row{grid-template-columns:minmax(0,1fr) 78px 44px}.unit-row input{padding:10px 6px}.book-panel{padding:12px}}
+
+.preset-box{background:#f0f8f9;border:1px solid #c7e1e5;border-radius:10px;padding:10px;margin:12px 0}
+#presetSelect{width:100%;margin-top:4px}
+#presetFirstPage{width:76px}
+#presetPreview{width:100%;max-width:360px;height:auto;border:1px solid #cbd9de;display:block;margin:8px auto}
+#unitPresetHint{color:#9a570f}

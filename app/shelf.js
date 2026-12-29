@@ -4,6 +4,35 @@ export const KNOWN_UNITS=[
   ['正多角形と円',72],['体積',90],['割合 (2)',108],['いろいろなグラフ',119],
   ['立体',128],['データの活用',140],['5年のまとめ',144]
 ].map(([title,page])=>({title,page:page+2}));
+// R6 schoolbook catalogue: publisher's official grade-5 scope/sequence (printed pages).
+// https://gakuto.co.jp/docs/other/pdf/sho_sansu_hayawakari_gakunen.pdf#page=43
+export const UNIT_PRESETS={
+  'gakuto5-upper':{label:'学校図書 5年上（令和6年度版）',entries:[
+    ['小数と整数',12],['合同な図形',20],['比例',36],['平均',44],['偶数と奇数・倍数と約数',56],
+    ['単位量あたりの大きさ (1)',76],['小数のかけ算',94],['小数のわり算',110],
+    ['倍の計算（小数倍）',128],['図形の角',132],['単位量あたりの大きさ (2)',145]
+  ]},
+  'gakuto5-lower':{label:'学校図書 5年下（令和6年度版）',entries:KNOWN_UNITS.map(u=>[u.title,u.page-2])}
+};
+export function detectPreset(...names){
+  for(const n of names){const s=String(n||'').normalize('NFKC').replace(/[\s　]/g,'');
+    if(!/学校図書|学図/.test(s)||/理科|国語|社会|生活|英語/.test(s))continue;
+    const m=s.match(/5年([上下])/);if(m)return m[1]==='上'?'gakuto5-upper':'gakuto5-lower';
+  }
+  return null;
+}
+export function presetUnits(id,firstPage,count){
+  const p=UNIT_PRESETS[id];if(!p)throw Error('教科書のひな形を選択してください。');
+  const first=Number(firstPage);
+  if(!Number.isInteger(first)||first<1)throw Error('最初の単元のPDFページを入力してください。');
+  const offset=first-p.entries[0][1];
+  return normalizeUnits(p.entries.map(([title,printed])=>({title,page:printed+offset})),count);
+}
+export function automaticPreset(id,count){
+  if(!UNIT_PRESETS[id])return null;
+  const firstPage=UNIT_PRESETS[id].entries[0][1]+2;
+  try{return {id,firstPage,units:presetUnits(id,firstPage,count)}}catch{return null}
+}
 export function normalizeUnits(rows,count){
   const result=[];
   for(const row of rows){

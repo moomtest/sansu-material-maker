@@ -1,5 +1,5 @@
 
-import { createShelf, defaultName, KNOWN_UNITS, normalizeUnits, outlineUnits } from "./shelf.js";
+import { createShelf, defaultName, KNOWN_UNITS, normalizeUnits, outlineUnits, UNIT_PRESETS, detectPreset, automaticPreset, presetUnits } from "./shelf.js";
 import { INDEX, SIZE, HEAD } from "./book-index.js";
 import { clamp, paperLayout, rectFromPoints, planSheets, makeMultiImagePDF, applyWhiteMasks } from "./core.js";
 const $=id=>document.getElementById(id), page=$('page'), stage=$('stage'), sel=$('selection'), out=$('out'), boxLabel=$('boxLabel'), viewport=$('viewport');
@@ -46,6 +46,7 @@ function fillUnits(){
   const el=$('unit');el.replaceChildren(new Option('単元を選択',''));
   for(const u of book?.units||[])el.append(new Option(u.title+'（PDF '+u.page+'）',String(u.page)));
   $('unitLabel').hidden=!book?.units?.length;el.disabled=!book?.units?.length;
+  $('unitPresetHint').hidden=!book?.presetPending;
 }
 function renderShelf(){
   const sel=$('savedBooks');sel.replaceChildren(new Option(catalog.length?'登録済みから選択':'登録済みの教科書はありません',''));
@@ -93,15 +94,20 @@ async function openBook(f,{resume=null,record=null}={}){
     }
     if(selected!==selectionVersion){if(task)await task.destroy();return}
     opening=null;file=f;
-    const units=Array.isArray(record?.units)?record.units.filter(u=>u.page>=1&&u.page<=count):known?KNOWN_UNITS.map(u=>({...u})):[];
-    const source=book={known,doc,count,task,name:record?.count?record.name:defaultName(f,known),recordId:record?.id||null,units};
-    if(!known&&!Array.isArray(record?.units)){
-      source.outlinePromise=outlineUnits(doc).then(result=>{if(book===source&&!source.unitsEdited){source.units=result;fillUnits()}return result}).catch(()=>[]);
+    const saved=Array.isArray(record?.units)?record.units.filter(u=>u.page>=1&&u.page<=count):[];
+    const match=detectPreset(f.name,record?.name);
+    const candidate=!known&&!saved.length?automaticPreset(match,count):null;
+    const units=saved.length?saved:known?KNOWN_UNITS.map(u=>({...u})):candidate?.units||[];
+    const source=book={known,doc,count,task,name:record?.count?record.name:defaultName(f,known),recordId:record?.id||null,units,
+      presetId:record?.presetId||candidate?.id||match||(known?'gakuto5-lower':null),
+      presetFirstPage:record?.presetFirstPage||candidate?.firstPage||null,presetPending:!!candidate};
+    if(!known&&!saved.length){
+      source.outlinePromise=outlineUnits(doc).then(result=>{if(book===source&&!source.unitsEdited&&result.length){source.units=result;source.presetPending=false;fillUnits()}return result}).catch(()=>[]);
     }
     if(record&&!record.count){
       // Complete metadata for the legacy registration without writing its PDF again.
       source.metadataPromise=(async()=>{if(source.outlinePromise)await source.outlinePromise;if(book!==source)return;
-        try{catalog=await shelf.save({...record,name:source.name,count,units:source.units});renderShelf()}catch{}
+        try{catalog=await shelf.save({...record,name:source.name,count,units:source.presetPending?[]:source.units});renderShelf()}catch{}
       })();
     }
     cur=1;setBookControls();if(source.recordId)try{localStorage.setItem('sansu-last-book',source.recordId)}catch{}
@@ -398,6 +404,40 @@ async function openSaved(id,resume=null){
 }
 $('savedBooks').onchange=e=>{if(e.target.value)openSaved(e.target.value)};
 const bookDialog=$('bookEditor');
+let editorPresetId=null,editorPresetFirst=null,previewToken=0,previewTask=null;
+function setPresetInput(id,first=null){
+  $('presetSelect').value=id||'';$('presetOffset').hidden=!UNIT_PRESETS[id];
+  $('presetPreviewArea').hidden=true;++previewToken;if(previewTask){previewTask.cancel();previewTask=null}
+  if(!UNIT_PRESETS[id])return;
+  const [title,printed]=UNIT_PRESETS[id].entries[0];
+  $('presetFirstPage').value=first??(printed+2);$('presetFirstPage').max=String(editorSource?.count||1);
+  $('presetExplain').textContent='最初の単元「'+title+'」（教科書p.'+printed+'）がPDFの何ページ目か確認してください。初期値は表紙・目次など2ページ分のずれを仮定しています。';
+}
+function editorRows(){return [...$('unitRows').children].map(row=>({title:row.children[0].value,page:row.children[1].value}))}
+$('presetSelect').onchange=e=>setPresetInput(e.target.value);
+$('applyPreset').onclick=()=>{
+  if(!editorSource)return;
+  try{
+    const id=$('presetSelect').value,first=Number($('presetFirstPage').value),units=presetUnits(id,first,editorSource.count);
+    if(editorRows().some(r=>r.title.trim())&&!confirm('現在の単元一覧をこのひな形で置き換えますか？ 保存するまでは変更されません。'))return;
+    $('unitRows').replaceChildren();for(const u of units)addUnitRow(u.title,u.page);
+    editorPresetId=id;editorPresetFirst=first;$('bookEditStatus').textContent='単元と開始ページを反映しました。確認後に保存してください。';
+  }catch(e){$('bookEditStatus').textContent=e.message}
+};
+$('previewPreset').onclick=async()=>{
+  const source=editorSource,pn=Number($('presetFirstPage').value);if(!source||!Number.isInteger(pn)||pn<1||pn>source.count){$('bookEditStatus').textContent='有効なPDFページを入力してください。';return}
+  const req=++previewToken;if(previewTask){previewTask.cancel();previewTask=null}
+  $('presetPreviewArea').hidden=false;$('presetPreviewStatus').textContent='PDF '+pn+'ページを読み込み中…';const c=$('presetPreview');
+  let p=null,url=null,t=null;
+  try{
+    if(source.known){const [off,len]=INDEX[pn-1];url=URL.createObjectURL(file.slice(off,off+len,'image/jpeg'));const im=new Image();im.src=url;await im.decode();if(req!==previewToken)return;c.width=600;c.height=Math.round(im.naturalHeight*600/im.naturalWidth);c.getContext('2d').drawImage(im,0,0,c.width,c.height)}
+    else{p=await source.doc.getPage(pn);if(req!==previewToken)return;const base=p.getViewport({scale:1}),v=p.getViewport({scale:Math.min(700/base.width,900/base.height)});
+      const tmp=document.createElement('canvas');tmp.width=Math.ceil(v.width);tmp.height=Math.ceil(v.height);t=p.render({canvasContext:tmp.getContext('2d'),viewport:v,background:'#fff'});previewTask=t;await t.promise;if(req!==previewToken)return;c.width=tmp.width;c.height=tmp.height;c.getContext('2d').drawImage(tmp,0,0);tmp.width=tmp.height=1;
+    }
+    $('presetPreviewStatus').textContent='PDF '+pn+'ページ。最初の単元の開始ページか確認してください。';
+  }catch(e){if(req===previewToken)$('presetPreviewStatus').textContent='プレビューできません。本文でページを確認してください。'}
+  finally{if(url)URL.revokeObjectURL(url);if(previewTask===t)previewTask=null;if(p)try{p.cleanup()}catch{}}
+};
 function addUnitRow(title='',page=''){
   const row=document.createElement('div');row.className='unit-row';
   const name=document.createElement('input');name.type='text';name.value=title;name.placeholder='単元名';name.setAttribute('aria-label','単元名');
@@ -415,9 +455,10 @@ async function openBookEditor(){
     if(book!==source)return;
     editorSource=source;$('bookTitle').value=source.name;$('unitRows').replaceChildren();
     for(const u of source.units)addUnitRow(u.title,u.page);
+    editorPresetId=source.presetId;editorPresetFirst=source.presetFirstPage;setPresetInput(editorPresetId,editorPresetFirst);
     $('bookEditorTitle').textContent=source.recordId?'教科書名・単元を編集':'教科書を本棚に登録';
     $('saveBook').textContent=source.recordId?'変更を保存':'登録する';
-    $('bookEditorHint').textContent=source.units.length?'単元名と開始ページを確認・編集できます。':'PDFにしおりがない場合は、単元名と開始ページを一度登録すると次回から選択できます。';
+    $('bookEditorHint').textContent=source.presetPending?'学校図書の単元を自動入力しました。PDFページは仮の値です。最初の単元を確認し、必要なら全単元に反映してください。':source.units.length?'単元名と開始ページを確認・編集できます。':'PDFにしおりがない場合は、単元名と開始ページを一度登録すると次回から選択できます。';
     $('bookEditStatus').textContent='';bookDialog.showModal();
   }catch(e){storageMessage('本棚を利用できません：'+e.message)}
   finally{shelfBusy=false;setBookControls()}
@@ -426,19 +467,20 @@ $('rememberPDF').onclick=openBookEditor;$('editBook').onclick=openBookEditor;
 $('addUnit').onclick=()=>addUnitRow().focus();$('addCurrentUnit').onclick=()=>addUnitRow('',cur).focus();
 $('cancelBook').onclick=()=>{if(!editorSaving)bookDialog.close()};
 bookDialog.addEventListener('cancel',e=>{if(editorSaving)e.preventDefault()});
-bookDialog.addEventListener('close',()=>{editorSource=null});
+bookDialog.addEventListener('close',()=>{editorSource=null;++previewToken;if(previewTask){previewTask.cancel();previewTask=null}const c=$('presetPreview');c.width=c.height=1});
 $('saveBook').onclick=async()=>{
   if(!editorSource||editorSaving)return;
   const source=editorSource,f=file,name=$('bookTitle').value.trim();
+  if(editorPresetFirst!==null&&$('presetSelect').value===editorPresetId&&Number($('presetFirstPage').value)!==editorPresetFirst){$('bookEditStatus').textContent='開始ページを変更した場合は「全単元に反映」を押してから保存してください。';return}
   if(!name){$('bookEditStatus').textContent='教科書名を入力してください。';return}
   let units;
-  try{units=normalizeUnits([...$('unitRows').children].map(row=>({title:row.children[0].value,page:row.children[1].value})),source.count)}catch(e){$('bookEditStatus').textContent=e.message;return}
+  try{units=normalizeUnits(editorRows(),source.count)}catch(e){$('bookEditStatus').textContent=e.message;return}
   const id=source.recordId||'book:'+crypto.randomUUID();
-  const record={id,name,fileName:f.name,size:f.size,lastModified:f.lastModified||0,count:source.count,units};
+  const record={id,name,fileName:f.name,size:f.size,lastModified:f.lastModified||0,count:source.count,units,presetId:editorPresetId,presetFirstPage:editorPresetFirst};
   editorSaving=true;$('saveBook').disabled=$('cancelBook').disabled=true;$('bookEditStatus').textContent='端末内に保存中…';
   try{
     catalog=await shelf.save(record,source.recordId?null:f);
-    if(book===source){source.recordId=id;source.name=name;source.units=units;source.unitsEdited=true;try{localStorage.setItem('sansu-last-book',id);localStorage.setItem('sansu-page:'+id,String(cur))}catch{};setBookControls()}
+    if(book===source){source.recordId=id;source.name=name;source.units=units;source.unitsEdited=true;source.presetId=editorPresetId;source.presetFirstPage=editorPresetFirst;source.presetPending=false;try{localStorage.setItem('sansu-last-book',id);localStorage.setItem('sansu-page:'+id,String(cur))}catch{};setBookControls()}
     storageMessage('「'+name+'」を本棚に保存しました。');bookDialog.close();
   }catch(e){$('bookEditStatus').textContent='保存できません：'+(e.name==='QuotaExceededError'?'端末の空き容量が不足している可能性があります。':e.message)}
   finally{editorSaving=false;$('saveBook').disabled=$('cancelBook').disabled=false}
