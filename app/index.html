@@ -13,14 +13,20 @@
   <section id="source">
     <h2>1　教科書から切り抜く</h2>
     <div class="book-shelf">
-      <label for="savedBooks">登録済みの教科書</label>
-      <select id="savedBooks" disabled><option value="">読み込み中…</option></select>
-      <div class="bar shelf-actions"><button id="editBook" disabled>教科書名・単元を編集</button><button id="forgetPDF" class="warn" disabled>選択中の登録を解除</button></div>
-      <label for="file">新しい教科書・資料のPDFを開く</label>
-      <input id="file" type="file" accept="application/pdf,.pdf">
-      <button id="rememberPDF" class="primary wide" disabled>このPDFを本棚に登録</button>
+      <button id="quickLower" class="primary wide">学校図書 5年下を開く</button>
       <p id="bookName" class="hint">PDF未選択</p>
-      <p class="hint" id="storageStatus" role="status">教科書はこの端末内だけに保存されます。</p>
+      <p class="hint" id="storageStatus" role="status">5年下のPDFは最初の選択時に端末へ自動保存します。</p>
+      <details id="libraryPanel">
+        <summary>他の教科書・本棚の管理</summary>
+        <div class="shelf-details">
+          <label for="savedBooks">登録済みの教科書</label>
+          <select id="savedBooks" disabled><option value="">読み込み中…</option></select>
+          <div class="bar shelf-actions"><button id="editBook" disabled>教科書名・単元を編集</button><button id="forgetPDF" class="warn" disabled>選択中の登録を解除</button></div>
+          <label for="file">新しい教科書・資料のPDFを開く</label>
+          <input id="file" type="file" accept="application/pdf,.pdf">
+          <button id="rememberPDF" class="ghost wide" disabled>このPDFを本棚に登録</button>
+        </div>
+      </details>
     </div>
 <p class="hint" id="offlineStatus" role="status">オフライン利用の準備を確認しています。</p>
 <button id="updateApp" class="ghost" hidden>最新版に更新</button>

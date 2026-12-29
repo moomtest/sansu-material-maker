@@ -109,3 +109,9 @@ body.mask-open{overflow:hidden}
 #presetFirstPage{width:76px}
 #presetPreview{width:100%;max-width:360px;height:auto;border:1px solid #cbd9de;display:block;margin:8px auto}
 #unitPresetHint{color:#9a570f}
+
+#libraryPanel{border-top:1px solid #dbe4e8;padding-top:8px}
+#libraryPanel summary{cursor:pointer;font-weight:600;color:#176a79;padding:7px 0}
+.shelf-details{display:grid;gap:8px;padding-top:6px}
+.shelf-details>label{font-weight:600}
+#quickLower{min-height:48px}

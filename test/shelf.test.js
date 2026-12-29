@@ -54,3 +54,20 @@ test('one confirmed first-unit page recalibrates every unit without guessing ind
  assert.throws(()=>presetUnits(id,'',180));assert.throws(()=>presetUnits(id,50,150));
  assert.equal(automaticPreset('gakuto5-lower',178).units.find(x=>x.title==='体積').page,92);
 });
+
+import { preferredLower, startupRecord, shouldAutoSaveLower } from '../app/shelf.js';
+test('startup prioritizes original grade-five lower scan over previously opened upper book',()=>{
+ const all=[{id:'upper',name:'学校図書 5年上',size:10},{id:'lower-other',name:'学校図書 5年下',size:20},{id:'old',name:'old scan',size:123}];
+ assert.equal(preferredLower(all,123).id,'old');
+ assert.equal(startupRecord(all,123,'upper').id,'old');
+ assert.equal(startupRecord(all.slice(0,2),123,'upper').id,'lower-other');
+ assert.equal(startupRecord(all.slice(0,1),123,'upper').id,'upper');
+ assert.equal(startupRecord([],123,null),null);
+});
+test('only grade-five lower volumes qualify for one-time automatic local registration',()=>{
+ assert.equal(shouldAutoSaveLower(true,null,178),true);
+ assert.equal(shouldAutoSaveLower(false,'gakuto5-lower',178),true);
+ assert.equal(shouldAutoSaveLower(false,'gakuto5-lower',10),false);
+ assert.equal(shouldAutoSaveLower(false,'gakuto5-upper',180),false);
+ assert.equal(shouldAutoSaveLower(false,null,180),false);
+});

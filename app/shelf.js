@@ -21,6 +21,18 @@ export function detectPreset(...names){
   }
   return null;
 }
+// Prefer the exact original scan, then a locally registered grade-five lower volume.
+export function preferredLower(records,originalSize){
+  const all=Array.isArray(records)?records:[];
+  return all.find(r=>r.size===originalSize)||
+    all.find(r=>r.presetId==='gakuto5-lower'||detectPreset(r.fileName,r.name)==='gakuto5-lower')||null;
+}
+export function startupRecord(records,originalSize,lastId){
+  return preferredLower(records,originalSize)||records.find(r=>r.id===lastId)||records[0]||null;
+}
+export function shouldAutoSaveLower(known,presetId,count){
+  return !!known||(presetId==='gakuto5-lower'&&!!automaticPreset(presetId,count));
+}
 export function presetUnits(id,firstPage,count){
   const p=UNIT_PRESETS[id];if(!p)throw Error('教科書のひな形を選択してください。');
   const first=Number(firstPage);

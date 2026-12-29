@@ -1,5 +1,5 @@
 
-import { createShelf, defaultName, KNOWN_UNITS, normalizeUnits, outlineUnits, UNIT_PRESETS, detectPreset, automaticPreset, presetUnits } from "./shelf.js";
+import { createShelf, defaultName, KNOWN_UNITS, normalizeUnits, outlineUnits, UNIT_PRESETS, detectPreset, automaticPreset, presetUnits, preferredLower, startupRecord, shouldAutoSaveLower } from "./shelf.js";
 import { INDEX, SIZE, HEAD } from "./book-index.js";
 import { clamp, paperLayout, rectFromPoints, planSheets, makeMultiImagePDF, applyWhiteMasks } from "./core.js";
 const $=id=>document.getElementById(id), page=$('page'), stage=$('stage'), sel=$('selection'), out=$('out'), boxLabel=$('boxLabel'), viewport=$('viewport');
@@ -52,6 +52,9 @@ function renderShelf(){
   const sel=$('savedBooks');sel.replaceChildren(new Option(catalog.length?'登録済みから選択':'登録済みの教科書はありません',''));
   for(const r of catalog)sel.append(new Option(r.name+(r.count?'（'+r.count+'ページ）':''),r.id));
   sel.value=book?.recordId||'';sel.disabled=!catalog.length||shelfBusy;
+  const lower=preferredLower(catalog,SIZE),currentLower=!!book&&(book.known||book.presetId==='gakuto5-lower');
+  $('quickLower').disabled=!!(currentLower&&book.recordId)||!!book?.autoSaving;
+  $('quickLower').textContent=book?.autoSaving?'5年下を端末に保存中…':currentLower&&book.recordId?'学校図書 5年下を表示中':lower?'学校図書 5年下を開く':'学校図書 5年下のPDFを選択（初回のみ）';
 }
 function setBookControls(){
   const known=!!book?.known, count=book?.count||0;
@@ -60,7 +63,7 @@ function setBookControls(){
   $('pn').max=String(Math.max(1,known?count-2:count));
   $('cover').textContent=known?'表紙・目次':'先頭ページ';
   for(const id of ['pn','go','prev','next','cover'])$(id).disabled=!book;
-  $('rememberPDF').disabled=!book||!!book.recordId||shelfBusy;
+  $('rememberPDF').disabled=!book||!!book.recordId||shelfBusy||!!book.autoSaving;
   $('rememberPDF').textContent=book?.recordId?'登録済み':'このPDFを本棚に登録';
   $('editBook').disabled=!book?.recordId||shelfBusy;$('forgetPDF').disabled=!book?.recordId||shelfBusy;
   fillUnits();renderShelf();
@@ -112,6 +115,10 @@ async function openBook(f,{resume=null,record=null}={}){
     }
     cur=1;setBookControls();if(source.recordId)try{localStorage.setItem('sansu-last-book',source.recordId)}catch{}
     storageMessage(record?'登録済みの教科書を開きました。':'必要に応じて「このPDFを本棚に登録」を押してください。');
+    if(book===source&&!source.recordId&&shouldAutoSaveLower(known,match,count)){
+      source.autoSaving=true;setBookControls();storageMessage('学校図書5年下を端末内に自動保存しています…');
+      void autoStoreLower(source,f);
+    }
     await load(resume??(known?3:1));
   }catch(e){
     if(task)task.destroy().catch(()=>{});
@@ -390,6 +397,44 @@ function initShelf(){
   if(!shelfLoaded)shelfLoaded=shelf.list().then(all=>{catalog=all;renderShelf();return all}).catch(e=>{shelfLoaded=null;throw e});
   return shelfLoaded
 }
+async function autoStoreLower(source,f){
+  try{
+    await initShelf();
+    const all=await shelf.list();
+    // Reusing a prior registration preserves customized unit data and avoids a second 100+ MB copy.
+    let existing=all.find(r=>r.fileName===f.name&&r.size===f.size&&r.lastModified===(f.lastModified||0));
+    if(!existing&&source.known){
+      for(const r of all.filter(x=>x.size===SIZE)){
+        const stored=await shelf.read(r.id);if(!stored)continue;
+        const head=Array.from(new Uint8Array(await stored.slice(0,32).arrayBuffer()),v=>v.toString(16).padStart(2,'0')).join('');
+        if(head===HEAD){existing=r;break}
+      }
+    }
+    if(existing){catalog=all;source.recordId=existing.id;source.name=existing.name;
+      if(existing.units?.length){source.units=existing.units;source.presetPending=false}
+      source.presetId=existing.presetId||source.presetId;source.presetFirstPage=existing.presetFirstPage||source.presetFirstPage;
+    }else{
+      if(source.outlinePromise)await source.outlinePromise;
+      const id=source.known?'book:gakuto5-lower-original':'book:'+crypto.randomUUID();
+      const record={id,name:'学校図書　5年下',fileName:f.name,size:f.size,lastModified:f.lastModified||0,count:source.count,
+        units:source.presetPending?[]:source.units,presetId:'gakuto5-lower',presetFirstPage:source.presetFirstPage};
+      try{catalog=await shelf.save(record,f);source.recordId=id;source.name=record.name}
+      catch(e){
+        // Another open tab may already have saved the deterministic original scan.
+        const latest=await shelf.list(),same=source.known&&latest.find(r=>r.id===id);
+        if(!same)throw e;catalog=latest;source.recordId=same.id;source.name=same.name;if(same.units?.length){source.units=same.units;source.presetPending=false}
+      }
+    }
+    if(book===source){try{localStorage.setItem('sansu-last-book',source.recordId);localStorage.setItem('sansu-page:'+source.recordId,String(cur))}catch{}storageMessage('5年下を端末に保存しました。次回から自動で開きます。')}
+    else renderShelf();
+  }catch(e){if(book===source)storageMessage('自動保存できませんでした。PDFは表示できます。空き容量などを確認し、必要なら本棚に登録してください。')}
+  finally{source.autoSaving=false;if(book===source)setBookControls();else renderShelf()}
+}
+$('quickLower').onclick=()=>{
+  const lower=preferredLower(catalog,SIZE);
+  if(lower){openSaved(lower.id);return}
+  $('libraryPanel').open=true;$('file').click();
+};
 async function openSaved(id,resume=null){
   const request=++selectionVersion;
   try{
@@ -502,9 +547,9 @@ async function restore(){
     last=Number(localStorage.getItem('sansu-page'))||null;key=localStorage.getItem('sansu-book-key');lastId=localStorage.getItem('sansu-last-book');draw()}catch(e){}
   try{
     await initShelf();if(selectionVersion)return;
-    const r=catalog.find(x=>x.id===lastId)||catalog[0];
+    const r=startupRecord(catalog,SIZE,lastId);
     if(r){const matching=key===r.fileName+'|'+r.size+'|'+r.lastModified||(!key&&r.size===SIZE);await openSaved(r.id,matching?last:null)}
-    else storageMessage('PDFを選び「このPDFを本棚に登録」を押すと、次回から一覧で選べます。');
+    else storageMessage('「学校図書 5年下のPDFを選択（初回のみ）」からPDFを選ぶと、自動保存します。');
   }catch(e){if(!selectionVersion)storageMessage('本棚を読み込めません。ファイルからPDFを選択してください。')}
 }
 
