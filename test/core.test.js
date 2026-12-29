@@ -10,3 +10,14 @@ test('batch repeats each cut on a separate sheet',()=>assert.deepEqual(planSheet
 test('mixed batch includes every cut without duplication',()=>assert.deepEqual(planSheets(5,2,0,true,true),[[0,1],[2,3],[4]]));
 test('single selection and legacy mixed mode',()=>{assert.deepEqual(planSheets(3,2,1,false,false),[[1,1]]);assert.deepEqual(planSheets(2,4,0,false,true),[[0,1,0,1]]);assert.deepEqual(planSheets(0,6,0,true,true),[])});
 test('multi-page PDF page tree and all xref offsets',async()=>{const b=makeMultiImagePDF(Array.from({length:3},()=>({jpg:Uint8Array.of(255,216,255,217),width:2,height:2})),210,297);const s=Buffer.from(await b.arrayBuffer()).toString('latin1');assert.match(s,/\/Kids \[3 0 R 6 0 R 9 0 R\] \/Count 3/);assert.equal([...s.matchAll(/\/Type \/Page \/Parent/g)].length,3);const x=Number(s.match(/startxref\n(\d+)/)[1]);assert.equal(s.slice(x,x+4),'xref');for(const [i,m] of [...s.matchAll(/(\d{10}) 00000 n /g)].entries())assert.ok(s.slice(+m[1]).startsWith((i+1)+' 0 obj\n'))});
+
+import {maskPixelRect,applyWhiteMasks} from '../app/core.js';
+test('white mask covers fractional pixels and clips to original',()=>{
+  assert.deepEqual(maskPixelRect({x:.125,y:.25,w:.5,h:.5},10,10),{x:1,y:2,w:6,h:6});
+  assert.deepEqual(maskPixelRect({x:-.2,y:.8,w:.7,h:.5},100,100),{x:0,y:80,w:50,h:20});
+});
+test('multiple white masks are opaque and leave unselected area alone',()=>{
+  const calls=[],ctx={save(){},restore(){},fillRect(...args){calls.push([this.fillStyle,this.globalAlpha,this.globalCompositeOperation,...args])}};
+  applyWhiteMasks(ctx,[{x:0,y:0,w:.25,h:.25},{x:.5,y:.5,w:.5,h:.5}],100,100);
+  assert.deepEqual(calls,[['#ffffff',1,'source-over',0,0,25,25],['#ffffff',1,'source-over',50,50,50,50]]);
+});

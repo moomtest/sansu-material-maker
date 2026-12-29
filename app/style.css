@@ -65,3 +65,22 @@ a{color:#176a79}
 .modebox button{flex:1;white-space:nowrap}
 @media (min-width:901px) and (orientation:landscape){#viewport{max-height:70vh}}
 @media print{.output-actions{display:none}}
+
+[hidden]{display:none!important}
+#maskEditor{border:0;border-radius:16px;padding:0;width:min(1050px,96vw);max-width:96vw;max-height:94vh;max-height:94dvh;color:inherit;background:white;box-shadow:0 12px 60px #20334255}
+#maskEditor::backdrop{background:#152f40a8}
+body.mask-open{overflow:hidden}
+.mask-panel{display:flex;flex-direction:column;padding:16px;max-height:94vh;max-height:94dvh;min-height:0}
+.mask-heading,.mask-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-shrink:0}
+.mask-heading h2{margin:0}
+.mask-panel>.hint{margin:8px 0 0}
+.mask-tools{margin:8px 0;flex-shrink:0}
+#maskViewport{overflow:auto;min-height:0;max-height:65vh;background:#e8eef0;border:1px solid #cfdbe0;border-radius:8px;overscroll-behavior:contain}
+#maskStage{position:relative;line-height:0;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#maskCanvas{display:block;width:100%;height:auto;background:#fff}
+#maskBox{position:absolute;pointer-events:none;border:2px dashed #0079c8;background:#ffffffa8}
+.mask-footer{padding-top:12px;font-size:14px;color:#526b77}
+.mask-footer .primary{min-width:140px}
+#previewEdit{margin:10px 0}
+@media(max-width:600px){.mask-panel{padding:10px}.mask-tools{gap:5px}.mask-tools button,.mask-tools select{font-size:13px;padding:8px}.mask-heading h2{font-size:17px}}
+@media print{#previewEdit,#maskEditor{display:none!important}}

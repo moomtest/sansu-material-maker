@@ -1,16 +1,16 @@
 
 import { INDEX, SIZE, HEAD } from "./book-index.js";
-import { clamp, paperLayout, rectFromPoints, planSheets, makeMultiImagePDF } from "./core.js";
+import { clamp, paperLayout, rectFromPoints, planSheets, makeMultiImagePDF, applyWhiteMasks } from "./core.js";
 const $=id=>document.getElementById(id), page=$('page'), stage=$('stage'), sel=$('selection'), out=$('out'), boxLabel=$('boxLabel'), viewport=$('viewport');
 let selectionVersion=0;
 let previewSheet=0;
 let file=null,cur=48,box=null,gesture=null,items=[],active=0,token=0,mode='crop',latestURL=null,ready=false;
 function status(s){$('status').textContent=s}
 
-function clearBox(){box=null;$('add').disabled=true;sel.style.display='none';boxLabel.style.display='none'}
+function clearBox(){box=null;$('add').disabled=$('addMasked').disabled=true;sel.style.display='none';boxLabel.style.display='none'}
 function showBox(){
   if(!box)return;
-  $('add').disabled=box.w<.005||box.h<.005;
+  $('add').disabled=$('addMasked').disabled=box.w<.005||box.h<.005;
   Object.assign(sel.style,{display:'block',left:box.x*100+'%',top:box.y*100+'%',width:box.w*100+'%',height:box.h*100+'%'});
   const pxW=Math.round(box.w*page.width), pxH=Math.round(box.h*page.height);
   boxLabel.textContent=pxW+'×'+pxH;
@@ -121,13 +121,16 @@ function nudge(dx,dy){ if(!box){status('先に範囲を選択してください�
 function resize(dw,dh){ if(!box){status('先に範囲を選択してください。');return;} const cx=box.x+box.w/2, cy=box.y+box.h/2; let nw=clamp(box.w+dw,0.01,1), nh=clamp(box.h+dh,0.01,1); let nx=clamp(cx-nw/2,0,1-nw), ny=clamp(cy-nh/2,0,1-nh); box={x:nx,y:ny,w:nw,h:nh}; showBox(); }
 document.querySelectorAll('[data-move]').forEach(b=>b.onclick=()=>{const step=0.01; const d=b.dataset.move; if(d==='up')nudge(0,-step); if(d==='down')nudge(0,step); if(d==='left')nudge(-step,0); if(d==='right')nudge(step,0)});
 document.querySelectorAll('[data-resize]').forEach(b=>b.onclick=()=>{const step=0.02; const d=b.dataset.resize; if(d==='wider')resize(step,0); if(d==='narrower')resize(-step,0); if(d==='taller')resize(0,step); if(d==='shorter')resize(0,-step)});
-$('add').onclick=()=>{
+function cropCanvas(){
   if(!box||box.w<.005||box.h<.005){status('切り抜く範囲を囲んでください。');return}
   const c=document.createElement('canvas');
   c.width=Math.max(1,Math.round(box.w*page.width)); c.height=Math.max(1,Math.round(box.h*page.height));
   c.getContext('2d').drawImage(page,box.x*page.width,box.y*page.height,box.w*page.width,box.h*page.height,0,0,c.width,c.height);
-  items.push({canvas:c,url:c.toDataURL('image/jpeg',.86),p:cur-2}); active=items.length-1; previewSheet=sheets().length-1; refresh(); clearBox(); status('教材を追加しました。続けて別の範囲を選べます。');
-};
+  return c;
+}
+function addItem(it){items.push(it);active=items.length-1;previewSheet=sheets().length-1;refresh();clearBox();status('教材を追加しました。続けて別の範囲を選べます。')}
+$('add').onclick=()=>{const c=cropCanvas();if(c)addItem({canvas:c,url:c.toDataURL('image/jpeg',.86),p:cur-2})};
+$('addMasked').onclick=()=>{const c=cropCanvas();if(c)openMask({canvas:c,p:cur-2},null)};
 function refresh(){
   const el=$('items'); el.replaceChildren();
   items.forEach((it,i)=>{
@@ -135,7 +138,8 @@ function refresh(){
     const im=document.createElement('img'); im.src=it.url; im.onclick=()=>{active=i; refresh()};
     const meta=document.createElement('div'); meta.className='meta'; meta.innerHTML=`<span>p.${it.p}</span><span>${i+1}</span>`;
     const b=document.createElement('button'); b.textContent='削除'; b.onclick=()=>{items.splice(i,1); active=Math.max(0,Math.min(active,items.length-1)); refresh()};
-    d.append(im,meta,b); el.append(d);
+    const edit=document.createElement('button');edit.className='ghost';edit.textContent='不要部分を消す';edit.onclick=()=>openMask(it,i);
+    d.append(im,meta,edit,b); el.append(d);
   });
   draw();
 }
@@ -164,6 +168,11 @@ function renderPreview(){
   const plan=sheets();previewSheet=Math.max(0,Math.min(previewSheet,plan.length-1));
   $('sheetLabel').textContent=plan.length?`${previewSheet+1} / ${plan.length} ページ`:'0 / 0 ページ';
   $('prevSheet').disabled=previewSheet===0;$('nextSheet').disabled=previewSheet>=plan.length-1;
+  const indices=[...new Set(plan[previewSheet]||[])];
+  const target=$('editTarget'),prev=target.value;target.replaceChildren();
+  for(const i of indices){const opt=document.createElement('option');opt.value=i;opt.textContent=`教材 ${i+1}（p.${items[i].p}）`;target.append(opt)}
+  if(prev!==''&&indices.includes(Number(prev)))target.value=prev;
+  $('previewEdit').hidden=!indices.length;target.hidden=indices.length<2;
   return paint(out,2.8,plan[previewSheet]||[]);
 }
 $('prevSheet').onclick=()=>{previewSheet--;renderPreview()};
@@ -205,6 +214,72 @@ $('share').onclick=()=>{
  try{const f=new File([prepared.blob],prepared.name,{type:'application/pdf'});if(navigator.share&&(!navigator.canShare||navigator.canShare({files:[f]}))){navigator.share({files:[f]}).then(()=>message('共有操作が終了しました。保存先を確認してください。')).catch(e=>{if(e.name!=='AbortError')message('共有できませんでした。「PDFを直接開く」または予備のダウンロードを試してください。')})}else{message('この閲覧画面はファイル共有に非対応です。「PDFを直接開く」を試してください。')}}catch(e){message('共有できません：'+e.message+'。「PDFを直接開く」を試してください。')}
 };
 $('print').onclick=()=>{try{const c=document.createElement('canvas');const {w,h}=config();paint(c,Math.min(180/25.4,Math.sqrt(5000000/(w*h))),sheets()[previewSheet]||[]);$('exportImage').src=c.toDataURL('image/jpeg',.95);c.width=c.height=1;$('imageFallback').hidden=false;message('印刷用画像を表示しました。画像を長押しして保存してください。画像はPDFと異なり原寸印刷は保証されません。')}catch(e){message('画像生成エラー：'+e.message)}};
+// Crop editor: edits are staged until Save; the original crop is never modified.
+const maskDialog=$('maskEditor'),maskCanvas=$('maskCanvas'),maskStage=$('maskStage'),maskBox=$('maskBox');
+let maskSession=null,maskGesture=null,maskMode='draw';
+function setMaskMode(next){
+  maskGesture=null;maskBox.hidden=true;maskMode=next;
+  maskStage.style.touchAction=next==='draw'?'none':'pan-x pan-y';
+  for(const [id,mode] of [['maskDraw','draw'],['maskPan','pan']]){
+    $(id).classList.toggle('active',next===mode);$(id).setAttribute('aria-pressed',String(next===mode));
+  }
+}
+function renderMasks(){
+  const {original,rects}=maskSession,ctx=maskCanvas.getContext('2d');
+  ctx.fillStyle='white';ctx.fillRect(0,0,maskCanvas.width,maskCanvas.height);
+  ctx.drawImage(original,0,0,maskCanvas.width,maskCanvas.height);
+  applyWhiteMasks(ctx,rects,maskCanvas.width,maskCanvas.height);
+  $('maskCount').textContent=rects.length+' か所を白塗り';
+  $('maskUndo').disabled=$('maskReset').disabled=!rects.length;
+}
+function openMask(it,index){
+  const original=it.original||it.canvas;
+  maskSession={it,index,original,rects:(it.masks||[]).map(r=>({...r}))};
+  const factor=Math.min(1,1600/Math.max(original.width,original.height));
+  maskCanvas.width=Math.max(1,Math.round(original.width*factor));maskCanvas.height=Math.max(1,Math.round(original.height*factor));
+  $('maskZoom').value='100';maskStage.style.width='100%';setMaskMode('draw');renderMasks();
+  $('maskSave').textContent=index===null?'教材に追加':'変更を保存';
+  maskDialog.showModal();document.body.classList.add('mask-open');
+  $('maskViewport').scrollTop=$('maskViewport').scrollLeft=0;
+}
+function maskPoint(e){const r=maskCanvas.getBoundingClientRect();return {x:clamp((e.clientX-r.left)/r.width,0,1),y:clamp((e.clientY-r.top)/r.height,0,1)}}
+maskStage.addEventListener('pointerdown',e=>{
+  if(!maskSession||maskMode!=='draw'||maskGesture||e.button!==0)return;
+  e.preventDefault();maskGesture={id:e.pointerId,start:maskPoint(e)};
+  try{maskStage.setPointerCapture(e.pointerId)}catch{}
+});
+maskStage.addEventListener('pointermove',e=>{
+  if(maskGesture?.id!==e.pointerId)return;
+  e.preventDefault();const r=rectFromPoints(maskGesture.start,maskPoint(e));
+  Object.assign(maskBox.style,{left:r.x*100+'%',top:r.y*100+'%',width:r.w*100+'%',height:r.h*100+'%'});maskBox.hidden=false;
+});
+function finishMask(e,cancel=false){
+  if(maskGesture?.id!==e.pointerId)return;
+  const r=rectFromPoints(maskGesture.start,maskPoint(e)),bounds=maskCanvas.getBoundingClientRect();
+  maskGesture=null;maskBox.hidden=true;
+  if(!cancel&&r.w*bounds.width>=3&&r.h*bounds.height>=3){maskSession.rects.push(r);renderMasks()}
+}
+maskStage.addEventListener('pointerup',e=>finishMask(e));
+for(const evt of ['pointercancel','lostpointercapture'])maskStage.addEventListener(evt,e=>finishMask(e,true));
+maskStage.addEventListener('contextmenu',e=>e.preventDefault());
+$('maskDraw').onclick=()=>setMaskMode('draw');$('maskPan').onclick=()=>setMaskMode('pan');
+$('maskZoom').onchange=e=>{maskStage.style.width=e.target.value+'%'};
+$('maskUndo').onclick=()=>{maskSession.rects.pop();renderMasks()};
+$('maskReset').onclick=()=>{maskSession.rects=[];renderMasks()};
+$('maskCancel').onclick=()=>maskDialog.close();
+maskDialog.addEventListener('close',()=>{maskSession=null;maskGesture=null;maskBox.hidden=true;document.body.classList.remove('mask-open');maskCanvas.width=maskCanvas.height=1});
+$('maskSave').onclick=()=>{
+  if(!maskSession)return;
+  const {it,index,original,rects}=maskSession;
+  try{
+    let c=original;
+    if(rects.length){c=document.createElement('canvas');c.width=original.width;c.height=original.height;const ctx=c.getContext('2d');ctx.drawImage(original,0,0);applyWhiteMasks(ctx,rects,c.width,c.height)}
+    const edited={...it,original:rects.length?original:undefined,masks:rects,canvas:c,url:c.toDataURL('image/jpeg',.86)};
+    if(index===null)addItem(edited);else{items[index]=edited;active=index;refresh();status('教材の編集を保存しました。')}
+    maskDialog.close();
+  }catch(e){$('maskCount').textContent='保存できませんでした。もう一度お試しください。'}
+};
+$('editPreview').onclick=()=>{const i=Number($('editTarget').value);if(items[i])openMask(items[i],i)};
 setMode('crop'); clearBox(); draw();
 
 // Local-only registration, no network upload.

@@ -37,3 +37,15 @@ export function makeMultiImagePDF(pages,w,h){
   put(`trailer\n<< /Size ${total} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
   return new Blob(chunks,{type:'application/pdf'});
 }
+
+// Normalized rectangles are flattened into opaque white pixels before export.
+export function maskPixelRect(r,w,h){
+  const x=clamp(Math.floor(r.x*w),0,w),y=clamp(Math.floor(r.y*h),0,h);
+  const right=clamp(Math.ceil((r.x+r.w)*w),0,w),bottom=clamp(Math.ceil((r.y+r.h)*h),0,h);
+  return {x,y,w:Math.max(0,right-x),h:Math.max(0,bottom-y)};
+}
+export function applyWhiteMasks(ctx,rects,w,h){
+  ctx.save();ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';ctx.fillStyle='#ffffff';
+  for(const r of rects){const p=maskPixelRect(r,w,h);if(p.w&&p.h)ctx.fillRect(p.x,p.y,p.w,p.h)}
+  ctx.restore();
+}

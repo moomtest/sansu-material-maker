@@ -73,6 +73,7 @@
 
     <div class="bar">
       <button class="primary" id="add">選択範囲を教材に追加</button>
+      <button class="ghost" id="addMasked" disabled>不要部分を消して追加</button>
       <button id="clearSel">選択解除</button>
     </div>
 
@@ -132,6 +133,7 @@
 
     <h2>3　印刷プレビュー</h2>
     <div class="bar"><button id="prevSheet" aria-label="前の印刷ページ">◀</button><strong id="sheetLabel">0 / 0 ページ</strong><button id="nextSheet" aria-label="次の印刷ページ">▶</button></div>
+    <div class="bar" id="previewEdit" hidden><select id="editTarget" aria-label="編集する教材"></select><button class="ghost" id="editPreview">表示中の教材を編集</button></div>
     <div id="preview"><canvas id="out" width="600" height="849"></canvas></div>
     <div class="bar output-actions">
       <button class="primary wide" id="pdf">① PDFを準備する</button>
@@ -142,5 +144,19 @@
     <p class="hint">画像は端末内で処理され、外部に送信されません。PDFは授業に必要な範囲で利用してください。</p>
   </section>
 </main>
+<dialog id="maskEditor" aria-labelledby="maskTitle">
+  <div class="mask-panel">
+    <div class="mask-heading"><h2 id="maskTitle">不要部分を白く消す</h2><button id="maskCancel">キャンセル</button></div>
+    <p class="hint">Apple Pencilまたは指で、消したい部分の対角線をなぞります。何か所でも消せます。</p>
+    <div class="bar mask-tools">
+      <button id="maskDraw" class="active" aria-pressed="true">白塗り</button>
+      <button id="maskPan" aria-pressed="false">移動のみ</button>
+      <label>拡大 <select id="maskZoom"><option value="100">100%</option><option value="150">150%</option><option value="200">200%</option><option value="300">300%</option></select></label>
+      <button id="maskUndo">1つ戻す</button><button id="maskReset">すべて元に戻す</button>
+    </div>
+    <div id="maskViewport"><div id="maskStage"><canvas id="maskCanvas"></canvas><div id="maskBox" hidden></div></div></div>
+    <div class="mask-footer"><span id="maskCount" role="status"></span><button class="primary" id="maskSave">変更を保存</button></div>
+  </div>
+</dialog>
 <script type="module" src="./main.js"></script>
 </html>
