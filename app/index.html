@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>算数教材メーカー</title>
+<link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#174e60">
+<link rel="stylesheet" href="./style.css">
+<header>
+  <h1>算数教材メーカー〈iPad・Apple Pencil版〉</h1>
+  <p>学校図書 5年 下｜Apple Pencilで範囲選択・指で紙面移動</p>
+</header>
+<main>
+  <section id="source">
+    <h2>1　教科書から切り抜く</h2>
+    <input id="file" type="file" accept="application/pdf,.pdf">
+<div class="bar"><button id="rememberPDF" disabled>教科書を端末に登録</button><button id="forgetPDF">登録を解除</button></div>
+<p class="hint" id="storageStatus" role="status">教科書はこの端末のブラウザ内に保存できます。</p>
+<p class="hint" id="offlineStatus" role="status">オフライン利用の準備を確認しています。</p>
+    <p id="status">添付された教科書PDFと同じファイルを選択してください。</p>
+
+    <div class="bar">
+      <button id="prev">◀</button>
+      <label>教科書 <input id="pn" type="number" min="1" max="176" value="46"> ページ</label>
+      <button id="go">移動</button>
+      <button id="next">▶</button>
+      <button id="cover">表紙・目次</button>
+    </div>
+
+    <div class="bar">
+      <label>単元
+        <select id="unit">
+          <option value="">選択</option>
+          <option value="2">分数のたし算とひき算</option>
+          <option value="20">分数と小数・整数</option>
+          <option value="32">割合 (1)</option>
+          <option value="46">図形の面積</option>
+          <option value="72">正多角形と円</option>
+          <option value="90">体積</option>
+          <option value="108">割合 (2)</option>
+          <option value="119">いろいろなグラフ</option>
+          <option value="128">立体</option>
+          <option value="140">データの活用</option>
+          <option value="144">5年のまとめ</option>
+        </select>
+      </label>
+      <label>表示
+        <select id="zoom">
+          <option value="100">標準</option>
+          <option value="150">150%</option>
+          <option value="200">200%</option>
+          <option value="250">250%</option>
+        </select>
+      </label>
+    </div>
+
+    <div class="modebox">
+      <span class="modeTitle">操作モード</span>
+      <button id="cropMode" class="active">Pencilで選択</button>
+      <button id="fingerMode">指でも選択</button>
+      <button id="panMode">移動のみ</button>
+      <span class="small" id="modehint">Pencilで囲む・指でスクロール</span>
+    </div>
+
+    <div style="margin-top:10px" id="viewport">
+      <div id="stage">
+        <canvas id="page" width="600" height="750"></canvas>
+        <div id="selection"><i class="corner nw"></i><i class="corner ne"></i><i class="corner sw"></i><i class="corner se"></i></div>
+        <div id="boxLabel"></div>
+      </div>
+    </div>
+
+    <p class="hint"><strong>Apple Pencilで対角線をなぞる</strong>と青い枠が表示されます。四隅の丸をドラッグして大きさを調整し、枠の内側をドラッグして移動できます。指で紙面を移動できます。Pencilで選べない環境では「指でも選択」をお試しください。</p>
+
+    <div class="bar">
+      <button class="primary" id="add">選択範囲を教材に追加</button>
+      <button id="clearSel">選択解除</button>
+    </div>
+
+    <details id="adjustPanel"><summary>ボタンで微調整（必要な場合）</summary>
+      <div class="grid4" style="margin-bottom:8px">
+        <button data-move="up">↑ 上へ</button>
+        <button data-move="down">↓ 下へ</button>
+        <button data-move="left">← 左へ</button>
+        <button data-move="right">→ 右へ</button>
+      </div>
+      <div class="grid4">
+        <button data-resize="wider">↔ 横を広げる</button>
+        <button data-resize="narrower">↔ 横を縮める</button>
+        <button data-resize="taller">↕ 縦を広げる</button>
+        <button data-resize="shorter">↕ 縦を縮める</button>
+      </div>
+    </details>
+  </section>
+
+  <section>
+    <div class="controls">
+      <h2>2　印刷設定</h2>
+      <div id="items"></div>
+      <p class="hint" id="itemhint">切り抜いた図がここに並びます。複数の図を追加できます。</p>
+
+      <div class="bar">
+        <button id="board">黒板掲示用</button>
+        <button id="hand">児童配布用</button>
+        <button id="reset" class="warn">教材を全削除</button>
+      </div>
+
+      <div class="bar">
+        <label>用紙 <select id="paper"><option>A4</option><option>A3</option><option>B4</option><option>B5</option></select></label>
+        <label>向き <select id="orient"><option value="p">縦</option><option value="l">横</option></select></label>
+        <label>配置 <select id="n"><option>1</option><option>2</option><option>4</option><option selected>6</option><option>8</option><option>12</option></select> 面</label>
+      </div>
+
+      <div class="bar">
+        <label>図の横幅 <input id="cm" type="number" min="0" max="42" step="0.1" value="0"> cm</label>
+        <span class="small">0＝枠に合わせる</span>
+      </div>
+
+      <div class="bar">
+        <label><input type="checkbox" id="cut" checked> 切り取り線</label>
+        <label><input type="checkbox" id="gray"> 白黒</label>
+        <label><input type="checkbox" id="mixed"> 複数の図を1枚に配置</label>
+      </div>
+
+      <div class="bar">
+        <label>児童数 <input id="students" type="number" min="1" max="200" value="27"></label>
+        <label>予備 <input id="spares" type="number" min="0" max="20" value="2"></label>
+        <span id="copies"></span>
+      </div>
+      <p class="hint" id="layoutInfo"></p>
+    </div>
+
+    <h2>3　印刷プレビュー</h2>
+    <div id="preview"><canvas id="out" width="600" height="849"></canvas></div>
+    <div class="bar output-actions">
+      <button class="primary wide" id="pdf">① PDFを準備する</button>
+      <button class="wide" id="share">② PDFを共有・保存</button>
+      <button class="wide" id="print">印刷用画像を表示（予備）</button>
+      <div id="exportStatus" role="status" style="width:100%;line-height:1.6;color:#176a79"></div><a id="download" hidden style="padding:14px;border:1px solid #176a79;border-radius:10px;width:100%;text-align:center">PDFを直接開く</a><a id="saveLink" hidden style="padding:12px">PDFをダウンロード（予備）</a><div id="imageFallback" hidden style="width:100%"><p>画像を長押しして保存、または共有してください。PDFが保存できない場合の予備です。</p><img id="exportImage" style="width:100%;height:auto;border:1px solid #ccc"></div>
+    </div>
+    <p class="hint">画像は端末内で処理され、外部に送信されません。PDFは授業に必要な範囲で利用してください。</p>
+  </section>
+</main>
+<script type="module" src="./main.js"></script>
+</html>

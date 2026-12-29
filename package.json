@@ -1,0 +1,11 @@
+{
+  "name": "sansu-material-maker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "build": "node scripts/build.mjs",
+    "check": "node --check app/main.js && node --check app/core.js && node --check app/book-index.js && node --check app/sw.js"
+  }
+}
